@@ -1,0 +1,4 @@
+**/node_modules
+**/.npm
+**/.npmrc
+**/.node_repl_history

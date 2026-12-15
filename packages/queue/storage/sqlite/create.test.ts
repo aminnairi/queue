@@ -7,6 +7,7 @@ import { task } from "../../queue/task";
 import { object, string } from "../../payload";
 import { create as createQueue } from "../../queue/create";
 import { create } from "./create";
+import type { QueuedTask } from "..";
 
 const tasks = [
   task({
@@ -48,7 +49,7 @@ describe("sqlite storage", () => {
     const path = databasePath();
     const storage = create(path, tasks);
 
-    await storage.send({ id: "task-id", name: "email", payload: { to: "user@domain.com" } });
+    await storage.send({ id: "task-id", attempts: 0, retriedAt: null, name: "email", payload: { to: "user@domain.com" } });
 
     const { result, version } = rows(path);
 
@@ -59,24 +60,63 @@ describe("sqlite storage", () => {
     expect(result[0]?.["processed_at"]).toBeNull();
   });
 
+  test("creates the failed_tasks DLQ table alongside tasks in the genesis migration", async () => {
+    const path = databasePath();
+
+    create(path, tasks);
+
+    const database = new DatabaseSync(path, { readOnly: true });
+    const columnsOf = (table: string) =>
+      database
+        .prepare(`SELECT name FROM pragma_table_info('${table}') ORDER BY cid`)
+        .all()
+        .map((column) => column["name"]);
+    const failed = database.prepare("SELECT COUNT(*) AS count FROM failed_tasks").get();
+    const tasksColumns = columnsOf("tasks");
+    const failedColumns = columnsOf("failed_tasks");
+
+    database.close();
+
+    expect(tasksColumns).toEqual([
+      "identifier",
+      "data",
+      "created_at",
+      "claimed_at",
+      "processed_at",
+      "attempts",
+      "retried_at",
+    ]);
+    expect(failedColumns).toEqual([
+      "identifier",
+      "data",
+      "created_at",
+      "claimed_at",
+      "processed_at",
+      "attempts",
+      "retried_at",
+      "failed_at",
+    ]);
+    expect(failed?.["count"]).toBe(0);
+  });
+
   test("claims the oldest pending task, then records processed_at", async () => {
     const path = databasePath();
     const storage = create(path, tasks);
 
-    await storage.send({ id: "first-id", name: "email", payload: { to: "first@domain.com" } });
-    await storage.send({ id: "second-id", name: "email", payload: { to: "second@domain.com" } });
+    await storage.send({ id: "first-id", attempts: 0, retriedAt: null, name: "email", payload: { to: "first@domain.com" } });
+    await storage.send({ id: "second-id", attempts: 0, retriedAt: null, name: "email", payload: { to: "second@domain.com" } });
 
     const found = await storage.find();
 
-    expect(found).toEqual({ id: "first-id", name: "email", payload: { to: "first@domain.com" } });
+    expect(found).toEqual({ id: "first-id", attempts: 0, retriedAt: null, name: "email", payload: { to: "first@domain.com" } });
     expect(rows(path).result[0]?.["claimed_at"]).toBeTypeOf("number");
     expect(rows(path).result[0]?.["processed_at"]).toBeNull();
 
     // A claimed task is not handed out twice.
-    expect(await storage.find()).toEqual({ id: "second-id", name: "email", payload: { to: "second@domain.com" } });
+    expect(await storage.find()).toEqual({ id: "second-id", attempts: 0, retriedAt: null, name: "email", payload: { to: "second@domain.com" } });
     expect(await storage.find()).toBeUndefined();
 
-    await storage.processed({ id: "first-id", name: "email", payload: { to: "first@domain.com" } });
+    await storage.processed({ id: "first-id", attempts: 0, retriedAt: null, name: "email", payload: { to: "first@domain.com" } });
 
     expect(rows(path).result[0]?.["processed_at"]).toBeTypeOf("number");
     expect(rows(path).result[1]?.["processed_at"]).toBeNull();
@@ -97,7 +137,7 @@ describe("sqlite storage", () => {
     `);
     existing
       .prepare("INSERT INTO tasks(identifier, data, created_at) VALUES(?, ?, ?)")
-      .run("existing-identifier", JSON.stringify({ id: "existing-task-id", name: "email", payload: { to: "existing@domain.com" } }), Date.now());
+      .run("existing-identifier", JSON.stringify({ id: "existing-task-id", attempts: 0, retriedAt: null, name: "email", payload: { to: "existing@domain.com" } }), Date.now());
     existing.close();
 
     // The genesis migration is a plain CREATE TABLE: if the table
@@ -110,7 +150,7 @@ describe("sqlite storage", () => {
     expect(version?.["user_version"]).toEqual(0);
     expect(result).toHaveLength(1);
     expect(result[0]?.["data"]).toEqual(
-      JSON.stringify({ id: "existing-task-id", name: "email", payload: { to: "existing@domain.com" } }),
+      JSON.stringify({ id: "existing-task-id", attempts: 0, retriedAt: null, name: "email", payload: { to: "existing@domain.com" } }),
     );
   });
 
@@ -147,6 +187,77 @@ describe("sqlite storage", () => {
     database.close();
 
     expect(await storage.find()).toBeUndefined();
+  });
+
+  test("retried() sends the task to the back of the queue", async () => {
+    const path = databasePath();
+    const storage = create(path, tasks);
+
+    await storage.send({ id: "first-id", attempts: 0, retriedAt: null, name: "email", payload: { to: "first@domain.com" } });
+    await storage.send({ id: "second-id", attempts: 0, retriedAt: null, name: "email", payload: { to: "second@domain.com" } });
+
+    const first = await storage.find();
+    await storage.retried(first as QueuedTask<typeof tasks[number]>);
+
+    expect((await storage.find() as QueuedTask<typeof tasks[number]>)?.id).toBe("second-id");
+
+    const retried = await storage.find();
+    expect((retried as QueuedTask<typeof tasks[number]>)?.id).toBe("first-id");
+    expect((retried as QueuedTask<typeof tasks[number]>)?.attempts).toBe(1);
+    expect((retried as QueuedTask<typeof tasks[number]>)?.retriedAt).toBeTypeOf("number");
+  });
+
+  test("retried() moves the task to failed_tasks once maxAttempts is reached", async () => {
+    const path = databasePath();
+    const storage = create(path, tasks, { maxAttempts: 2 });
+
+    await storage.send({ id: "task-id", attempts: 0, retriedAt: null, name: "email", payload: { to: "user@domain.com" } });
+
+    const first = await storage.find();
+    await storage.retried(first as QueuedTask<typeof tasks[number]>);
+    expect(rows(path).result).toHaveLength(1);
+
+    const second = await storage.find();
+    await storage.retried(second as QueuedTask<typeof tasks[number]>);
+
+    expect(await storage.find()).toBeUndefined();
+
+    const database = new DatabaseSync(path, { readOnly: true });
+    const failed = database
+      .prepare("SELECT identifier, attempts, failed_at FROM failed_tasks")
+      .all();
+    const remaining = database.prepare("SELECT COUNT(*) AS count FROM tasks").get();
+    database.close();
+
+    expect(remaining?.["count"]).toBe(0);
+    expect(failed).toHaveLength(1);
+    expect(failed[0]?.["identifier"]).toBe("task-id");
+    expect(failed[0]?.["attempts"]).toBe(2);
+    expect(failed[0]?.["failed_at"]).toBeTypeOf("number");
+  });
+
+  test("retried() rolls back and rethrows when moving a task to failed_tasks fails", async () => {
+    const path = databasePath();
+    const storage = create(path, tasks, { maxAttempts: 1 });
+
+    await storage.send({ id: "task-id", attempts: 0, retriedAt: null, name: "email", payload: { to: "user@domain.com" } });
+    const found = await storage.find();
+
+    const database = new DatabaseSync(path);
+    database.exec("DROP TABLE failed_tasks");
+    database.close();
+
+    await expect(storage.retried(found as QueuedTask<typeof tasks[number]>)).rejects.toThrow();
+    expect(rows(path).result).toHaveLength(1);
+  });
+
+  test("retried() is a no-op for an unknown task id", async () => {
+    const path = databasePath();
+    const storage = create(path, tasks);
+
+    await expect(
+      storage.retried({ id: "missing-id", attempts: 0, retriedAt: null, name: "email", payload: { to: "user@domain.com" } }),
+    ).resolves.toBeUndefined();
   });
 
   test("falls back to version 1 when PRAGMA user_version returns no row", () => {
@@ -186,8 +297,8 @@ describe("sqlite storage", () => {
   test("migration is idempotent when the database is reopened", async () => {
     const path = databasePath();
 
-    await create(path, tasks).send({ id: "task-id", name: "email", payload: { to: "user@domain.com" } });
-    await create(path, tasks).send({ id: "other-task-id", name: "email", payload: { to: "other@domain.com" } });
+    await create(path, tasks).send({ id: "task-id", attempts: 0, retriedAt: null, name: "email", payload: { to: "user@domain.com" } });
+    await create(path, tasks).send({ id: "other-task-id", attempts: 0, retriedAt: null, name: "email", payload: { to: "other@domain.com" } });
 
     const { result, version } = rows(path);
 

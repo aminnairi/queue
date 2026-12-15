@@ -4,19 +4,52 @@
   "name": "@aminnairi/queue",
   "description": "Plateform-agnostic queue system",
   "version": "0.1.0",
+  "license": "MIT",
+  "author": "Amin NAIRI",
+  "homepage": "https://github.com/aminnairi/queue#readme",
+  "bugs": {
+    "url": "https://github.com/aminnairi/queue/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aminnairi/queue.git",
+    "directory": "packages/queue"
+  },
+  "keywords": [
+    "queue",
+    "task-queue",
+    "background-jobs",
+    "sqlite",
+    "typescript"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
   "engines": {
     "node": ">=22.24.0"
   },
   "scripts": {
     "lint": "oxlint .",
     "prebuild": "npm run lint",
-    "build": "rolldown -c",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "types": "tsc -p tsconfig.build.json",
+    "build": "rolldown -c && npm run types",
     "test": "vitest run --coverage"
   },
   "devDependencies": {
     "@vitest/coverage-v8": "^4.1.12",
     "oxlint": "^1.98.0",
     "rolldown": "^1.5.0",
+    "typescript": "^7.0.2",
     "vitest": "^4.1.5",
     "zod": "^4.4.3"
   }

@@ -10,7 +10,12 @@
     "build": "rolldown -c",
     "start": "node dist/worker.js & node dist/client.js; wait",
     "start:worker": "node dist/worker.js",
-    "start:client": "node dist/client.js"
+    "start:client": "node dist/client.js",
+    "worker": "node dist/worker.js",
+    "worker:list": "node dist/worker.js list",
+    "worker:failed": "node dist/worker.js failed",
+    "worker:retry": "node dist/worker.js retry",
+    "worker:remove": "node dist/worker.js remove"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

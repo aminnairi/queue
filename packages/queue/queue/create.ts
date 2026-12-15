@@ -37,6 +37,8 @@ export function create<T extends Task<string, Payload>>(options: CreateOptions<T
   ) {
     return storage.send({
       id: crypto.randomUUID(),
+      attempts: 0,
+      retriedAt: null,
       name,
       payload,
     });
@@ -57,9 +59,20 @@ export function create<T extends Task<string, Payload>>(options: CreateOptions<T
         continue;
       }
 
-      const result = await handlers[task.name as T["name"]](task.payload as InferPayload<T>);
+      let result: void | TaskHandleError;
 
-      if (!(result instanceof Error)) {
+      try {
+        result = await handlers[task.name as T["name"]](task.payload as InferPayload<T>);
+      } catch (error) {
+        result =
+          error instanceof TaskHandleError
+            ? error
+            : new TaskHandleError(error instanceof Error ? error.message : String(error));
+      }
+
+      if (result instanceof Error) {
+        await storage.retried(task as QueuedTask<T>);
+      } else {
         await storage.processed(task as QueuedTask<T>);
       }
 

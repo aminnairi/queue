@@ -1,6 +1,6 @@
 import { QueuedTask, QueueStorage, QueueStorageFindError } from ".";
-import { Task } from "../";
 import { Payload } from "../payload";
+import { Task } from "../queue/task";
 
 export class FlakyQueueStorage<T extends Task<string, Payload>> implements QueueStorage<T> {
   public constructor(private readonly tasks: Map<string, QueuedTask<T>> = new Map) {}

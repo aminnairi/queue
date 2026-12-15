@@ -12,17 +12,17 @@ export class MemoryQueueStorage<T extends Task<string, Payload>> implements Queu
       return task;
     }
 
-    this.tasks.delete(task.name);
+    this.tasks.delete(task.id);
 
     return task;
   }
 
   public async send(task: QueuedTask<T>): Promise<void | QueueStorageSendError> {
-    this.tasks.set(task.name, task);
+    this.tasks.set(task.id, task);
   }
 
   public async processed(task: QueuedTask<T>) {
-    this.tasks.delete(task.name);
+    this.tasks.delete(task.id);
   }
 }
 

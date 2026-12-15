@@ -185,6 +185,9 @@ interface QueueStorage<T extends Task<string, Payload>> {
   find(): Promise<QueuedTask<T> | QueueStorageFindError | undefined>;
   processed(task: QueuedTask<T>): Promise<void>;
   retried(task: QueuedTask<T>, maxAttempts: number): Promise<void>;
+  failed(): Promise<Array<QueuedTask<T>>>;
+  retry(task: QueuedTask<T>): Promise<void>;
+  remove(task: QueuedTask<T>): Promise<void>;
 }
 ```
 
@@ -198,6 +201,11 @@ interface QueueStorage<T extends Task<string, Payload>> {
 - `processed` is called by `queue.handle(...)` after a handler completes
   successfully, so the storage can delete the task or record when it was
   handled.
+- `failed` lists every dead-lettered task; `retry` requeues one with a
+  fresh attempt count; `remove` permanently deletes one. They back the
+  `queue.failed()`, `queue.retry({ id })`, `queue.retryAll()`, and
+  `queue.remove({ id })` functions (the last three return whether a task
+  matched — there is intentionally no bulk-remove).
 - `retried` is called when a handler fails (returns a `TaskHandleError`
   or throws): the task's `attempts` is incremented, `retriedAt` is
   stamped, and the task becomes pending again **behind** the other
@@ -226,6 +234,9 @@ const storage = Queue.storage.define(tasks, {
   send: async () => {},
   processed: async () => {},
   retried: async () => {},
+  failed: async () => [],
+  retry: async () => {},
+  remove: async () => {},
 });
 
 const queue = Queue.create({ storage, tasks });
@@ -310,6 +321,21 @@ version of this setup lives in [`examples/worker`](./examples/worker)
 (`npm run build`, then `npm start` — or `npm run start:worker` and
 `npm run start:client` in separate terminals).
 
+The worker entry point also doubles as a small CLI for piloting the
+queue (inspecting and replaying dead-lettered tasks), via npm scripts
+that forward their argument to it:
+
+| Command                                             | Effect                                       |
+| --------------------------------------------------- | -------------------------------------------- |
+| `npm run worker:list`                               | List pending tasks (with failed count)       |
+| `npm run worker:failed`                             | List dead-lettered (`failed_tasks`) tasks    |
+| `npm run worker:retry -- <id>`                      | Requeue one failed task (fresh attempts)     |
+| `npm run worker:retry -- all`                       | Requeue every failed task                    |
+| `npm run worker:remove -- <id>`                     | Permanently remove one failed task           |
+
+Run from `examples/worker/` (or with `-w @aminnairi/queue-examples-worker`).
+With no argument, `worker.ts` runs the worker loop as usual.
+
 ## 🧪 Examples
 
 Runnable examples live in [`examples/`](./examples). Each can be built
@@ -332,5 +358,4 @@ Please be aware of the behaviour of the current implementation:
 - **Retries are FIFO, with no backoff.** A failed task is requeued
   behind the tasks already waiting (ordered by `retriedAt`), so on an
   otherwise idle queue it is retried immediately. There is no delay or
-  exponential backoff, and no way to inspect or replay dead-lettered
-  tasks through the public API yet.
+  exponential backoff.

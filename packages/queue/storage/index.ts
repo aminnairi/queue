@@ -25,6 +25,11 @@ export interface QueuedTask<T extends Task<string, Payload>> {
 export interface QueueStorage<T extends Task<string, Payload>> {
   send(task: QueuedTask<T>): Promise<void | QueueStorageSendError>
   find(): Promise<QueuedTask<T> | QueueStorageFindError | undefined>
+  /**
+   * Mark a task previously returned by `find` as processed, e.g. by
+   * deleting it or by recording when it was successfully handled.
+   */
+  processed(task: QueuedTask<T>): Promise<void>
 }
 
 export function define<T extends Task<string, Payload>>(tasks: T[], storage: QueueStorage<T>): QueueStorage<T> {

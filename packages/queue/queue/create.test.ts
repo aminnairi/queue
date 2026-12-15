@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 import { number, object, string } from "../payload";
-import { QueueStorageFindError, type QueuedTask, type QueueStorage } from "../storage";
+import { QueueStorageFindError, QueueStorageRemoveError, QueueStorageRetryError, type QueuedTask, type QueueStorage } from "../storage";
 import { TaskHandleError, create, type TaskHandlers } from "./create";
 import { task } from "./task";
 
@@ -24,6 +24,10 @@ function stubStorage(findResults: Array<AnyQueuedTask | QueueStorageFindError | 
     send: vi.fn(async () => undefined),
     processed: vi.fn(async () => undefined),
     retried: vi.fn(async () => undefined),
+    failed: vi.fn(async () => [] as Array<AnyQueuedTask>),
+    list: vi.fn(async () => [] as Array<AnyQueuedTask>),
+    retry: vi.fn(async () => undefined),
+    remove: vi.fn(async () => undefined),
   };
 
   return storage;
@@ -58,8 +62,8 @@ describe("create()", () => {
   test("waits and retries when find() returns nothing, then handles the task", async () => {
     const storage = stubStorage([
       undefined,
-      { id: "invoice-task-id", attempts: 0, retriedAt: null, name: "invoice", payload: { id: "1", amount: 42 } },
-      { id: "email-task-id", attempts: 0, retriedAt: null, name: "email", payload: { to: "user@domain.com" } },
+      { id: "invoice-task-id", attempts: 0, retriedAt: null, failedAt: null, name: "invoice", payload: { id: "1", amount: 42 } },
+      { id: "email-task-id", attempts: 0, retriedAt: null, failedAt: null, name: "email", payload: { to: "user@domain.com" } },
     ]);
     const queue = create({ tasks, storage, interval: 0 });
 
@@ -77,11 +81,11 @@ describe("create()", () => {
 
     expect(storage.find).toHaveBeenCalledTimes(3);
     expect(handled).toEqual([{ id: "1", amount: 42 }]);
-    expect(storage.processed).toHaveBeenCalledWith({ id: "invoice-task-id", attempts: 0, retriedAt: null, name: "invoice", payload: { id: "1", amount: 42 } });
+    expect(storage.processed).toHaveBeenCalledWith({ id: "invoice-task-id", attempts: 0, retriedAt: null, failedAt: null, name: "invoice", payload: { id: "1", amount: 42 } });
   });
 
   test("yields find errors and keeps polling", async () => {
-    const failedTask: AnyQueuedTask = { id: "email-task-id", attempts: 0, retriedAt: null, name: "email", payload: { to: "user@domain.com" } };
+    const failedTask: AnyQueuedTask = { id: "email-task-id", attempts: 0, retriedAt: null, failedAt: null, name: "email", payload: { to: "user@domain.com" } };
     const error = new QueueStorageFindError(failedTask, "storage unavailable");
     const storage = stubStorage([error, failedTask]);
     const queue = create({ tasks, storage, interval: 0 });
@@ -102,8 +106,8 @@ describe("create()", () => {
 
   test("yields TaskHandleError returned by a handler without marking the task processed", async () => {
     const storage = stubStorage([
-      { id: "email-task-id", attempts: 0, retriedAt: null, name: "email", payload: { to: "user@domain.com" } },
-      { id: "email-task-id", attempts: 0, retriedAt: null, name: "email", payload: { to: "user@domain.com" } },
+      { id: "email-task-id", attempts: 0, retriedAt: null, failedAt: null, name: "email", payload: { to: "user@domain.com" } },
+      { id: "email-task-id", attempts: 0, retriedAt: null, failedAt: null, name: "email", payload: { to: "user@domain.com" } },
     ]);
     const queue = create({ tasks, storage, interval: 0 });
     const failure = new TaskHandleError("could not send");
@@ -125,7 +129,7 @@ describe("create()", () => {
   });
 
   test("forwards the maxAttempts option from create() to storage.retried()", async () => {
-    const emailTask = { id: "email-task-id", attempts: 0, retriedAt: null, name: "email", payload: { to: "user@domain.com" } } as const;
+    const emailTask = { id: "email-task-id", attempts: 0, retriedAt: null, failedAt: null, name: "email", payload: { to: "user@domain.com" } } as const;
     const storage = stubStorage([emailTask]);
     const queue = create({ tasks, storage, interval: 0, maxAttempts: 5 });
 
@@ -141,7 +145,7 @@ describe("create()", () => {
   });
 
   test("yields handler exceptions as TaskHandleError instead of throwing, and retries the task", async () => {
-    const emailTask = { id: "email-task-id", attempts: 0, retriedAt: null, name: "email", payload: { to: "user@domain.com" } } as const;
+    const emailTask = { id: "email-task-id", attempts: 0, retriedAt: null, failedAt: null, name: "email", payload: { to: "user@domain.com" } } as const;
     const storage = stubStorage([emailTask, emailTask, emailTask, emailTask]);
     const queue = create({ tasks, storage, interval: 0 });
     const thrown = new TaskHandleError("already a handle error");
@@ -174,6 +178,115 @@ describe("create()", () => {
     expect(storage.processed).toHaveBeenCalledTimes(1);
   });
 
+});
+
+describe("failed task management", () => {
+  const failedTask: AnyQueuedTask = { id: "failed-id", attempts: 3, retriedAt: 123, failedAt: 456, name: "email", payload: { to: "user@domain.com" } };
+  const otherFailedTask: AnyQueuedTask = { id: "other-failed-id", attempts: 3, retriedAt: 123, failedAt: 457, name: "email", payload: { to: "other@domain.com" } };
+
+  test("failed() lists the dead-lettered tasks from storage", async () => {
+    const storage = stubStorage([]);
+    storage.failed = vi.fn(async () => [failedTask, otherFailedTask]);
+    const queue = create({ tasks, storage, interval: 0 });
+
+    await expect(queue.failed()).resolves.toEqual([failedTask, otherFailedTask]);
+  });
+
+  test("list() returns the pending tasks from storage", async () => {
+    const storage = stubStorage([]);
+    storage.list = vi.fn(async () => [failedTask]);
+    const queue = create({ tasks, storage, interval: 0 });
+
+    await expect(queue.list()).resolves.toEqual([failedTask]);
+  });
+
+  test("retry({id}) requeues the matching failed task via storage.retry and resolves void", async () => {
+    const storage = stubStorage([]);
+    storage.failed = vi.fn(async () => [failedTask]);
+    const queue = create({ tasks, storage, interval: 0 });
+
+    await expect(queue.retry({ id: "failed-id" })).resolves.toBeUndefined();
+    expect(storage.retry).toHaveBeenCalledWith(failedTask);
+  });
+
+  test("retry({id}) returns the error encountered by storage.retry instead of throwing", async () => {
+    const failure = new QueueStorageRetryError("database is locked");
+    const storage = stubStorage([]);
+    storage.failed = vi.fn(async () => [failedTask]);
+    storage.retry = vi.fn(async () => failure);
+    const queue = create({ tasks, storage, interval: 0 });
+
+    await expect(queue.retry({ id: "failed-id" })).resolves.toBe(failure);
+  });
+
+  test("retry({id}) resolves void and does not call storage.retry when nothing matches", async () => {
+    const storage = stubStorage([]);
+    storage.failed = vi.fn(async () => [failedTask]);
+    const queue = create({ tasks, storage, interval: 0 });
+
+    await expect(queue.retry({ id: "missing-id" })).resolves.toBeUndefined();
+    expect(storage.retry).not.toHaveBeenCalled();
+  });
+
+  test("retryAll() retries every failed task and resolves void", async () => {
+    const storage = stubStorage([]);
+    storage.failed = vi.fn(async () => [failedTask, otherFailedTask]);
+    const queue = create({ tasks, storage, interval: 0 });
+
+    await expect(queue.retryAll()).resolves.toBeUndefined();
+    expect(storage.retry).toHaveBeenCalledTimes(2);
+    expect(storage.retry).toHaveBeenCalledWith(failedTask);
+    expect(storage.retry).toHaveBeenCalledWith(otherFailedTask);
+  });
+
+  test("retryAll() returns the first error encountered by storage.retry and stops there", async () => {
+    const failure = new QueueStorageRetryError("database is locked");
+    const storage = stubStorage([]);
+    storage.failed = vi.fn(async () => [failedTask, otherFailedTask]);
+    storage.retry = vi.fn(async () => failure);
+    const queue = create({ tasks, storage, interval: 0 });
+
+    await expect(queue.retryAll()).resolves.toBe(failure);
+    expect(storage.retry).toHaveBeenCalledTimes(1);
+    expect(storage.retry).toHaveBeenCalledWith(failedTask);
+  });
+
+  test("retryAll() resolves void when there are no failed tasks", async () => {
+    const storage = stubStorage([]);
+    const queue = create({ tasks, storage, interval: 0 });
+
+    await expect(queue.retryAll()).resolves.toBeUndefined();
+    expect(storage.retry).not.toHaveBeenCalled();
+  });
+
+  test("remove({id}) removes exactly the matching failed task via storage.remove and resolves void", async () => {
+    const storage = stubStorage([]);
+    storage.failed = vi.fn(async () => [failedTask, otherFailedTask]);
+    const queue = create({ tasks, storage, interval: 0 });
+
+    await expect(queue.remove({ id: "other-failed-id" })).resolves.toBeUndefined();
+    expect(storage.remove).toHaveBeenCalledTimes(1);
+    expect(storage.remove).toHaveBeenCalledWith(otherFailedTask);
+  });
+
+  test("remove({id}) returns the error encountered by storage.remove instead of throwing", async () => {
+    const failure = new QueueStorageRemoveError("database is locked");
+    const storage = stubStorage([]);
+    storage.failed = vi.fn(async () => [failedTask]);
+    storage.remove = vi.fn(async () => failure);
+    const queue = create({ tasks, storage, interval: 0 });
+
+    await expect(queue.remove({ id: "failed-id" })).resolves.toBe(failure);
+  });
+
+  test("remove({id}) resolves void and does not call storage.remove when nothing matches", async () => {
+    const storage = stubStorage([]);
+    storage.failed = vi.fn(async () => [failedTask]);
+    const queue = create({ tasks, storage, interval: 0 });
+
+    await expect(queue.remove({ id: "missing-id" })).resolves.toBeUndefined();
+    expect(storage.remove).not.toHaveBeenCalled();
+  });
 });
 
 describe("TaskHandleError", () => {

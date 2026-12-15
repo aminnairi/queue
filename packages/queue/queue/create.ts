@@ -45,6 +45,7 @@ export function create<T extends Task<string, Payload>>(options: CreateOptions<T
       id: crypto.randomUUID(),
       attempts: 0,
       retriedAt: null,
+      failedAt: null,
       name,
       payload,
     });
@@ -87,8 +88,53 @@ export function create<T extends Task<string, Payload>>(options: CreateOptions<T
     }
   }
 
+  async function failed() {
+    return storage.failed();
+  }
+
+  async function list() {
+    return storage.list();
+  }
+
+  async function retry({ id }: { id: string }) {
+    const task = (await storage.failed()).find((candidate) => candidate.id === id);
+
+    if (task === undefined) {
+      return;
+    }
+
+    return storage.retry(task);
+  }
+
+  async function retryAll() {
+    const tasks = await storage.failed();
+
+    for (const task of tasks) {
+      const error = await storage.retry(task);
+
+      if (error instanceof Error) {
+        return error;
+      }
+    }
+  }
+
+  async function remove({ id }: { id: string }) {
+    const task = (await storage.failed()).find((candidate) => candidate.id === id);
+
+    if (task === undefined) {
+      return;
+    }
+
+    return storage.remove(task);
+  }
+
   return {
     send,
     handle,
+    failed,
+    list,
+    retry,
+    retryAll,
+    remove,
   };
 }

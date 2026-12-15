@@ -4,7 +4,7 @@ import { InferPayload, Task } from "./task";
 import { seconds } from "../library/seconds";
 
 export class TaskHandleError extends Error {
-  public override readonly name = "";
+  public override readonly name = "TaskHandleError";
 }
 
 export interface CreateOptions<T extends Task<string, Payload>> {

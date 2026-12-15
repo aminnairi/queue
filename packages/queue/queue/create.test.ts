@@ -294,6 +294,7 @@ describe("TaskHandleError", () => {
     const error = new TaskHandleError("could not send");
 
     expect(error).toBeInstanceOf(Error);
+    expect(error.name).toBe("TaskHandleError");
     expect(error.message).toBe("could not send");
   });
 });

@@ -186,8 +186,9 @@ interface QueueStorage<T extends Task<string, Payload>> {
   processed(task: QueuedTask<T>): Promise<void>;
   retried(task: QueuedTask<T>, maxAttempts: number): Promise<void>;
   failed(): Promise<Array<QueuedTask<T>>>;
-  retry(task: QueuedTask<T>): Promise<void>;
-  remove(task: QueuedTask<T>): Promise<void>;
+  list(): Promise<Array<QueuedTask<T>>>;
+  retry(task: QueuedTask<T>): Promise<void | QueueStorageRetryError>;
+  remove(task: QueuedTask<T>): Promise<void | QueueStorageRemoveError>;
 }
 ```
 
@@ -201,11 +202,16 @@ interface QueueStorage<T extends Task<string, Payload>> {
 - `processed` is called by `queue.handle(...)` after a handler completes
   successfully, so the storage can delete the task or record when it was
   handled.
-- `failed` lists every dead-lettered task; `retry` requeues one with a
-  fresh attempt count; `remove` permanently deletes one. They back the
-  `queue.failed()`, `queue.retry({ id })`, `queue.retryAll()`, and
-  `queue.remove({ id })` functions (the last three return whether a task
-  matched — there is intentionally no bulk-remove).
+- `list` returns every pending task, in the order `find` would claim
+  them; `failed` lists every dead-lettered task; `retry` requeues one with a
+  fresh attempt count and returns a `QueueStorageRetryError` if the
+  storage fails to move it (otherwise `void`); `remove` permanently
+  deletes one and likewise returns a `QueueStorageRemoveError` on
+  failure (otherwise `void`). They back the `queue.failed()`, `queue.list()`,
+  `queue.retry({ id })`, `queue.retryAll()`, and `queue.remove({ id })`
+  functions (there is intentionally no bulk-remove). `queue.retryAll()`
+  likewise returns `void`, or the first `QueueStorageRetryError`
+  encountered (stopping there).
 - `retried` is called when a handler fails (returns a `TaskHandleError`
   or throws): the task's `attempts` is incremented, `retriedAt` is
   stamped, and the task becomes pending again **behind** the other
@@ -235,6 +241,7 @@ const storage = Queue.storage.define(tasks, {
   processed: async () => {},
   retried: async () => {},
   failed: async () => [],
+  list: async () => [],
   retry: async () => {},
   remove: async () => {},
 });
@@ -327,7 +334,7 @@ that forward their argument to it:
 
 | Command                                             | Effect                                       |
 | --------------------------------------------------- | -------------------------------------------- |
-| `npm run worker:list`                               | List pending tasks (with failed count)       |
+| `npm run worker:list`                               | List pending tasks via `queue.list()` (with failed count) |
 | `npm run worker:failed`                             | List dead-lettered (`failed_tasks`) tasks    |
 | `npm run worker:retry -- <id>`                      | Requeue one failed task (fresh attempts)     |
 | `npm run worker:retry -- all`                       | Requeue every failed task                    |

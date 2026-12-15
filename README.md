@@ -2,13 +2,7 @@
 
 [![continuous-integration](https://github.com/aminnairi/queue/actions/workflows/continuous-integration.yaml/badge.svg)](https://github.com/aminnairi/queue/actions/workflows/continuous-integration.yaml)
 
-Tasks are declared once, with a **name** and a **typed payload**, and that
-single declaration drives everything else: it determines what
-`queue.send(name, payload)` accepts (checked at compile time), what each
-handler passed to `queue.handle({...})` receives, and what a storage backend
-must persist. Storage is pluggable, too — an in-memory backend is used by
-default, a SQLite backend (Node.js only) ships with the library, and custom
-backends only need to implement `send` / `find`.
+**Declare a task once, then send it, store it, and handle it, fully type-checked, on any platform with any database.**
 
 ## 📦 Install
 

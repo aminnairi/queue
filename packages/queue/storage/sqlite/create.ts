@@ -56,6 +56,7 @@ export const create = <Name extends string, T extends Task<Name, Payload>>(
   migrate(database);
 
   database.exec("PRAGMA journal_mode = WAL");
+  database.exec("PRAGMA busy_timeout = 5000");
 
   return define(tasks, {
     find: async () => {

@@ -24,7 +24,7 @@ function databasePath() {
 
   directories.push(directory);
 
-  return join(directory, "database.sqlite");
+  return join(directory, "queue.sqlite");
 }
 
 function rows(path: string) {

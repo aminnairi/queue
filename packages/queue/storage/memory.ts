@@ -20,6 +20,10 @@ export class MemoryQueueStorage<T extends Task<string, Payload>> implements Queu
   public async send(task: QueuedTask<T>): Promise<void | QueueStorageSendError> {
     this.tasks.set(task.name, task);
   }
+
+  public async processed(task: QueuedTask<T>) {
+    this.tasks.delete(task.name);
+  }
 }
 
 export function memory<T extends Task<string, Payload>>(tasks: Array<T>) {

@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, test } from "vitest";
-import { number, object, string, type Infer, type Payload } from "./index";
+import { array, boolean, nullable, number, object, optional, string, type Infer, type Payload } from "./index";
 import { task, type InferPayload } from "../queue/task";
 
 describe("payload builders", () => {
@@ -41,6 +41,49 @@ describe("payload builders", () => {
       invoice: { id: string; amount: number };
     }>();
     expectTypeOf<Payload>().toMatchTypeOf<object>();
+  });
+
+  test("boolean() describes a boolean payload", () => {
+    expect(boolean()).toEqual({ kind: "boolean" });
+    expectTypeOf<Infer<ReturnType<typeof boolean>>>().toEqualTypeOf<boolean>();
+  });
+
+  test("nullable() describes a null payload", () => {
+    expect(nullable()).toEqual({ kind: "nullable" });
+    expectTypeOf<Infer<ReturnType<typeof nullable>>>().toEqualTypeOf<null>();
+  });
+
+  test("optional() describes an undefined payload", () => {
+    expect(optional()).toEqual({ kind: "optional" });
+    expectTypeOf<Infer<ReturnType<typeof optional>>>().toEqualTypeOf<undefined>();
+  });
+
+  test("array() describes an array of another payload", () => {
+    const payload = array(string());
+
+    expect(payload).toEqual({ kind: "array", items: { kind: "string" } });
+    expectTypeOf<Infer<typeof payload>>().toEqualTypeOf<Array<string>>();
+  });
+
+  test("all payload kinds compose inside objects and arrays", () => {
+    const example = task({
+      name: "profile-updated",
+      payload: object({
+        active: boolean(),
+        deletedAt: nullable(),
+        nickname: optional(),
+        scores: array(number()),
+        previous: array(object({ id: string() })),
+      }),
+    });
+
+    expectTypeOf<InferPayload<typeof example>>().toEqualTypeOf<{
+      active: boolean;
+      deletedAt: null;
+      nickname: undefined;
+      scores: Array<number>;
+      previous: Array<{ id: string }>;
+    }>();
   });
 });
 

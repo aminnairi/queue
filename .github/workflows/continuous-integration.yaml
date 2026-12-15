@@ -1,0 +1,47 @@
+name: continuous-integration
+
+on:
+  push:
+
+jobs:
+  continuous-integration:
+    name: continuous-integration
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version:
+          - "26.15.0"
+          - "25.9.0"
+          - "24.24.0"
+          - "23.11.1"
+          - "22.24.0"
+          - "21.7.3"
+          - "20.20.2"
+          - "19.9.0"
+          - "18.20.8"
+          - "17.9.1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build @aminnairi/queue
+        run: npm run build -w @aminnairi/queue
+
+      - name: Build simple example
+        run: npm run build -w @aminnairi/queue-examples-simple
+
+      - name: Build sqlite example
+        run: npm run build -w @aminnairi/queue-examples-sqlite
+
+      - name: Test @aminnairi/queue
+        run: npm test -w @aminnairi/queue

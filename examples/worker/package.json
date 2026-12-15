@@ -21,5 +21,8 @@
     "@types/node": "^26.6.12",
     "oxlint": "^1.98.0",
     "rolldown": "^1.0.0"
+  },
+  "dependencies": {
+    "console-table-printer": "^2.16.1"
   }
 }

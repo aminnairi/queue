@@ -38,6 +38,7 @@
     "node": ">=22.24.0"
   },
   "scripts": {
+    "prepack": "cp ../../README.md README.md",
     "lint": "oxlint .",
     "prebuild": "npm run lint",
     "typecheck": "tsc --noEmit -p tsconfig.json",

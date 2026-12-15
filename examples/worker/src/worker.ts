@@ -48,24 +48,37 @@ if (command === "failed") {
     console.error("[worker] Missing task id (or \"all\") for retry");
     process.exitCode = 1;
   } else if (argument === "all") {
-    const count = await queue.retryAll();
+    const error = await queue.retryAll();
 
-    console.log(`[worker] Retried ${count} failed task(s)`);
+    if (error instanceof Error) {
+      console.error(`[worker] Failed to retry all failed tasks: ${error.reason}`);
+      process.exitCode = 1;
+    } else {
+      console.log(`[worker] Retried all failed tasks`);
+    }
   } else {
-    const retried = await queue.retry({ id: argument });
+    const error = await queue.retry({ id: argument });
 
-    console.log(retried ? `[worker] Retried task ${argument}` : `[worker] No failed task with id ${argument}`);
-    process.exitCode = retried ? 0 : 1;
+    if (error instanceof Error) {
+      console.error(`[worker] Failed to retry task ${argument}: ${error.reason}`);
+      process.exitCode = 1;
+    } else {
+      console.log(`[worker] Retried task ${argument}`);
+    }
   }
 } else if (command === "remove") {
   if (argument === undefined) {
     console.error("[worker] Missing task id for remove");
     process.exitCode = 1;
   } else {
-    const removed = await queue.remove({ id: argument });
+    const error = await queue.remove({ id: argument });
 
-    console.log(removed ? `[worker] Removed failed task ${argument}` : `[worker] No failed task with id ${argument}`);
-    process.exitCode = removed ? 0 : 1;
+    if (error instanceof Error) {
+      console.error(`[worker] Failed to remove task ${argument}: ${error.reason}`);
+      process.exitCode = 1;
+    } else {
+      console.log(`[worker] Removed failed task ${argument}`);
+    }
   }
 } else if (command !== undefined) {
   console.error(`[worker] Unknown command "${command}". Usage: worker [list|failed|retry <id>|retry all|remove <id>]`);

@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { define } from "..";
+import { define, QueueStorageRemoveError, QueueStorageRetryError } from "..";
 import { Task } from "../../queue";
 import { Payload } from "../../payload";
 
@@ -101,6 +101,7 @@ export const create = <Name extends string, T extends Task<Name, Payload>>(
         ...JSON.parse(data),
         attempts: Number(row["attempts"]),
         retriedAt: row["retried_at"] === null ? null : Number(row["retried_at"]),
+        failedAt: null,
       };
     },
     send: async (task) => {
@@ -161,6 +162,69 @@ export const create = <Name extends string, T extends Task<Name, Payload>>(
           WHERE identifier = ?
         `)
         .run(attempts, now, task.id);
+    },
+    list: async () => {
+      const rows = database
+        .prepare(`
+          SELECT data, attempts, retried_at
+          FROM tasks
+          WHERE claimed_at IS NULL AND processed_at IS NULL
+          ORDER BY COALESCE(retried_at, created_at) ASC, attempts ASC, rowid ASC
+        `)
+        .all();
+
+      return rows.map((row) => ({
+        ...JSON.parse(row["data"] as string),
+        attempts: Number(row["attempts"]),
+        retriedAt: row["retried_at"] === null ? null : Number(row["retried_at"]),
+        failedAt: null,
+      }));
+    },
+    failed: async () => {
+      const rows = database
+        .prepare(`
+          SELECT data, attempts, retried_at, failed_at
+          FROM failed_tasks
+          ORDER BY failed_at ASC, rowid ASC
+        `)
+        .all();
+
+      return rows.map((row) => ({
+        ...JSON.parse(row["data"] as string),
+        attempts: Number(row["attempts"]),
+        retriedAt: row["retried_at"] === null ? null : Number(row["retried_at"]),
+        failedAt: row["failed_at"] === null ? null : Number(row["failed_at"]),
+      }));
+    },
+    retry: async (task) => {
+      database.exec("BEGIN IMMEDIATE");
+
+      try {
+        database
+          .prepare(`
+            INSERT INTO tasks(identifier, data, created_at, claimed_at, processed_at, attempts, retried_at)
+            SELECT identifier, data, created_at, NULL, NULL, 0, NULL
+            FROM failed_tasks
+            WHERE identifier = ?
+          `)
+          .run(task.id);
+        database
+          .prepare("DELETE FROM failed_tasks WHERE identifier = ?")
+          .run(task.id);
+        database.exec("COMMIT");
+      } catch (error) {
+        database.exec("ROLLBACK");
+        return new QueueStorageRetryError(String(error));
+      }
+    },
+    remove: async (task) => {
+      try {
+        database
+          .prepare("DELETE FROM failed_tasks WHERE identifier = ?")
+          .run(task.id);
+      } catch (error) {
+        return new QueueStorageRemoveError(String(error));
+      }
     },
   });
 };

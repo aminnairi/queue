@@ -2,9 +2,6 @@
 
 [![continuous-integration](https://github.com/aminnairi/queue/actions/workflows/continuous-integration.yaml/badge.svg)](https://github.com/aminnairi/queue/actions/workflows/continuous-integration.yaml)
 
-> **Platform-agnostic queue system** – a tiny, type-safe queue that can be used
-> in Node, the browser, or any JavaScript runtime.
-
 Tasks are declared once, with a **name** and a **typed payload**, and that
 single declaration drives everything else: it determines what
 `queue.send(name, payload)` accepts (checked at compile time), what each

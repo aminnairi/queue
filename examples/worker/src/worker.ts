@@ -1,6 +1,6 @@
 import * as Queue from "@aminnairi/queue";
 import { Table } from "console-table-printer";
-import { exhaustive } from "exhaustive";
+import { corrupt } from "exhaustive";
 import { tasks } from "./tasks";
 
 const storage = Queue.storage.sqlite.create("./queue.sqlite", tasks);
@@ -141,12 +141,18 @@ async function main() {
 
   for await (const error of handler) {
     if (error instanceof Error) {
-      exhaustive.tag(error, "name", {
-        QueueStorageFindError: (findError) =>
-          console.error(`[worker] Error while handling task (${JSON.stringify(findError.task)}): ${findError.reason}`),
-        "": (handleError) => console.error(`[worker] Task failed: ${handleError.message}`),
-        _: (corrupt) => console.error(`[worker] There has been an unknown error: ${String(corrupt)}`),
-      });
+      switch (error.name) {
+        case "QueueStorageFindError":
+          console.error(`[worker] Error while handling task (${JSON.stringify(error.task)}): ${error.reason}`);
+          break;
+
+        case "TaskHandleError":
+          console.error(`[worker] Task failed: ${error.message}`);
+          break;
+
+        default:
+          corrupt(error);
+      }
 
       continue;
     }

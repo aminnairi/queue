@@ -189,7 +189,7 @@ interface QueueStorage<T extends Task<string, Payload>> {
 
 - `send` enqueues a task (or returns a `QueueStorageSendError`). Every
   queued task carries a unique `id`, generated with
-  `globalThis.crypto.randomUUID()` when sent through `queue.send(...)`, so
+  `crypto.randomUUID()` when sent through `queue.send(...)`, so
   several pending tasks can share the same name.
 - `find` dequeues the next task, returns `undefined` when the queue is
   empty, or a `QueueStorageFindError` (carrying the task and a `reason`)

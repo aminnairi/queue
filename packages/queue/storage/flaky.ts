@@ -24,6 +24,10 @@ export class FlakyQueueStorage<T extends Task<string, Payload>> implements Queue
   public async send(task: QueuedTask<T>) {
     this.tasks.set(task.name, task);
   }
+
+  public async processed(task: QueuedTask<T>) {
+    this.tasks.delete(task.name);
+  }
 }
 
 export function flaky<T extends Task<string, Payload>>(tasks: Array<T>) {

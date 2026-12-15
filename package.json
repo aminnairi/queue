@@ -1,5 +1,7 @@
 {
   "workspaces": [
-    "packages/queue"
+    "packages/queue",
+    "examples/simple",
+    "examples/sqlite"
   ]
 }

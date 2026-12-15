@@ -1,0 +1,16 @@
+{
+  "$schema": "https://www.schemastore.org/package.json",
+  "type": "module",
+  "private": true,
+  "name": "@aminnairi/queue-examples-simple",
+  "scripts": {
+    "dev": "rolldown -cw",
+    "build": "rolldown -c",
+    "start": "node dist/index.js"
+  },
+  "devDependencies": {
+    "@rollup/plugin-run": "^3.2.0",
+    "@types/node": "^26.6.12",
+    "rolldown": "^1.0.0"
+  }
+}

@@ -9,6 +9,22 @@ export class QueueStorageFindError extends Error {
   }
 }
 
+export class QueueStorageRetryError extends Error {
+  public override readonly name = "QueueStorageRetryError";
+
+  public constructor(public readonly reason: string) {
+    super();
+  }
+}
+
+export class QueueStorageRemoveError extends Error {
+  public override readonly name = "QueueStorageRemoveError";
+
+  public constructor(public readonly reason: string) {
+    super();
+  }
+}
+
 export class QueueStorageSendError extends Error {
   public override readonly name = "QueueStorageSendError ";
 
@@ -21,6 +37,7 @@ export interface QueuedTask<T extends Task<string, Payload>> {
   id: string
   attempts: number
   retriedAt: number | null
+  failedAt: number | null
   name: T["name"]
   payload: Infer<Extract<T, { name: T["name"] }>["payload"]>
 }
@@ -40,6 +57,23 @@ export interface QueueStorage<T extends Task<string, Payload>> {
    * storage instead of making it pending again.
    */
   retried(task: QueuedTask<T>, maxAttempts: number): Promise<void>
+  /**
+   * List every task parked in the dead-letter storage, oldest failure
+   * first.
+   */
+  failed(): Promise<Array<QueuedTask<T>>>
+  /**
+   * List every pending task, in the order `find` would claim them.
+   */
+  list(): Promise<Array<QueuedTask<T>>>
+  /**
+   * Requeue a dead-lettered task with a fresh attempt count.
+   */
+  retry(task: QueuedTask<T>): Promise<void | QueueStorageRetryError>
+  /**
+   * Permanently remove a dead-lettered task.
+   */
+  remove(task: QueuedTask<T>): Promise<void | QueueStorageRemoveError>
 }
 
 export function define<T extends Task<string, Payload>>(tasks: T[], storage: QueueStorage<T>): QueueStorage<T> {

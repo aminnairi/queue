@@ -187,7 +187,10 @@ interface QueueStorage<T extends Task<string, Payload>> {
 }
 ```
 
-- `send` enqueues a task (or returns a `QueueStorageSendError`).
+- `send` enqueues a task (or returns a `QueueStorageSendError`). Every
+  queued task carries a unique `id`, generated with
+  `globalThis.crypto.randomUUID()` when sent through `queue.send(...)`, so
+  several pending tasks can share the same name.
 - `find` dequeues the next task, returns `undefined` when the queue is
   empty, or a `QueueStorageFindError` (carrying the task and a `reason`)
   when retrieval fails.
@@ -228,10 +231,6 @@ Please be aware of the behaviour of the current implementation:
   as soon as it is found by `find`, _before_ its handler runs. If the
   handler fails, the task is lost — implement retries inside your handler
   if you need them.
-- **In-memory storage keeps one pending task per task name.** Tasks are
-  keyed by name, so sending two tasks with the same name before handling
-  overwrites the first one. Use the SQLite backend if you need several
-  pending tasks with the same name.
 - **No `start` / `stop`.** Processing is driven by consuming the async
   generator returned by `queue.handle(...)`, which polls indefinitely.
 - **Handler errors are surfaced, not thrown.** `handle` yields whatever

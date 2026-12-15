@@ -100,7 +100,7 @@ const tasks = [
 ];
 
 // 2. Define the storage (the same task list that defines the queue)
-const storage = Queue.storage.sqlite.create("./database.sqlite", tasks);
+const storage = Queue.storage.sqlite.create("./queue.sqlite", tasks);
 
 // 3. Define the queue with this storage
 const queue = Queue.create({ storage, tasks });
@@ -237,15 +237,95 @@ Please be aware of the behaviour of the current implementation:
   the handler returns, `void` on success; handler exceptions are not
   caught by the library.
 
+## 👷 Workers and clients
+
+A queue is typically used by **two kinds of processes** sharing the same
+storage:
+
+- a **worker**, which runs `queue.handle({...})` forever and processes
+  every task it finds;
+- one or more **clients**, which only call `queue.send(name, payload)` —
+  possibly from a completely different process, machine, or runtime.
+
+Both sides build the queue from the **same task declarations** and point
+at the **same storage**, so the types checked when a client sends a task
+are exactly the types the worker's handlers receive. With SQLite storage,
+the shared storage is simply a database file both processes open:
+
+```ts
+// tasks.ts — shared by the worker and every client
+import * as Queue from "@aminnairi/queue";
+
+export const tasks = [
+  Queue.task({
+    name: "email",
+    payload: Queue.payload.object({
+      from: Queue.payload.string(),
+      to: Queue.payload.string(),
+      subject: Queue.payload.string(),
+      body: Queue.payload.string(),
+    }),
+  }),
+];
+```
+
+```ts
+// worker.ts — runs indefinitely, handles every task
+import * as Queue from "@aminnairi/queue";
+import { tasks } from "./tasks";
+
+const storage = Queue.storage.sqlite.create("./queue.sqlite", tasks);
+const queue = Queue.create({ storage, tasks });
+
+const handler = queue.handle({
+  email: async (email) => {
+    console.log(`Sending email to ${email.to}`);
+  },
+});
+
+for await (const error of handler) {
+  if (error instanceof Error) {
+    console.error(error);
+  }
+}
+```
+
+```ts
+// client.ts — sends tasks and exits; no handlers involved
+import * as Queue from "@aminnairi/queue";
+import { tasks } from "./tasks";
+
+const storage = Queue.storage.sqlite.create("./queue.sqlite", tasks);
+const queue = Queue.create({ storage, tasks });
+
+const error = await queue.send("email", {
+  body: "Thanks for signing up!",
+  from: "amin@nairi.software",
+  subject: "Registration",
+  to: "customer@domain.com",
+});
+
+if (error instanceof Error) {
+  console.error(`Error while sending the email: ${error.reason}`);
+}
+```
+
+Run the worker first, then any number of clients; clients can come and
+go while the worker keeps draining the queue. A complete, runnable
+version of this setup lives in [`examples/worker`](./examples/worker)
+(`npm run build`, then `npm start` — or `npm run start:worker` and
+`npm run start:client` in separate terminals).
+
 ## 🧪 Examples
 
-Runnable examples live in [`examples/`](./examples):
+Runnable examples live in [`examples/`](./examples). Each can be built
+and run with its `dev` / `build` / `start` scripts (Rolldown):
 
-- [`examples/simple`](./examples/simple) — default in-memory storage.
-- [`examples/sqlite`](./examples/sqlite) — persistent SQLite storage.
-
-Each example can be built and run with its `dev` / `build` / `start`
-scripts (Rolldown).
+| Example                              | Description                                                                 |
+| ------------------------------------ | --------------------------------------------------------------------------- |
+| [`examples/simple`](./examples/simple)   | Single process, default in-memory storage                                   |
+| [`examples/sqlite`](./examples/sqlite)   | Single process, persistent SQLite storage                                   |
+| [`examples/worker`](./examples/worker)   | Separate worker and client processes sharing one SQLite storage             |
 
 ## 📄 License
 

@@ -3,7 +3,7 @@ import { Payload } from "../payload";
 import { Task } from "../queue/task";
 
 export class FlakyQueueStorage<T extends Task<string, Payload>> implements QueueStorage<T> {
-  private readonly failed = new Map<string, QueuedTask<T>>();
+  private readonly deadLettered = new Map<string, QueuedTask<T>>();
 
   public constructor(private readonly tasks: Map<string, QueuedTask<T>> = new Map) {}
 
@@ -37,11 +37,28 @@ export class FlakyQueueStorage<T extends Task<string, Payload>> implements Queue
     this.tasks.delete(task.id);
 
     if (retriedTask.attempts >= maxAttempts) {
-      this.failed.set(task.id, retriedTask);
+      this.deadLettered.set(task.id, { ...retriedTask, failedAt: Date.now() });
       return;
     }
 
     this.tasks.set(task.id, retriedTask);
+  }
+
+  public async failed() {
+    return [...this.deadLettered.values()];
+  }
+
+  public async list() {
+    return [...this.tasks.values()];
+  }
+
+  public async retry(task: QueuedTask<T>) {
+    this.deadLettered.delete(task.id);
+    this.tasks.set(task.id, { ...task, attempts: 0, retriedAt: null, failedAt: null });
+  }
+
+  public async remove(task: QueuedTask<T>) {
+    this.deadLettered.delete(task.id);
   }
 }
 

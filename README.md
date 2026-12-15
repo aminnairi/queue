@@ -150,6 +150,10 @@ payload builders under `Queue.payload`:
 | ------------------------------- | ------------------------ |
 | `Queue.payload.string()`        | `string`                 |
 | `Queue.payload.number()`        | `number`                 |
+| `Queue.payload.boolean()`       | `boolean`                |
+| `Queue.payload.nullable()`      | `null`                   |
+| `Queue.payload.optional()`      | `undefined`              |
+| `Queue.payload.array(item)`     | `Array<Infer<item>>`     |
 | `Queue.payload.object({...})`   | `{ /* inferred properties */ }` |
 
 Objects can be nested, since every property is itself a payload:

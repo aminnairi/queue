@@ -57,8 +57,8 @@ describe("create()", () => {
   test("waits and retries when find() returns nothing, then handles the task", async () => {
     const storage = stubStorage([
       undefined,
-      { name: "invoice", payload: { id: "1", amount: 42 } },
-      { name: "email", payload: { to: "user@domain.com" } },
+      { id: "invoice-task-id", name: "invoice", payload: { id: "1", amount: 42 } },
+      { id: "email-task-id", name: "email", payload: { to: "user@domain.com" } },
     ]);
     const queue = create({ tasks, storage, interval: 0 });
 
@@ -76,11 +76,11 @@ describe("create()", () => {
 
     expect(storage.find).toHaveBeenCalledTimes(3);
     expect(handled).toEqual([{ id: "1", amount: 42 }]);
-    expect(storage.processed).toHaveBeenCalledWith({ name: "invoice", payload: { id: "1", amount: 42 } });
+    expect(storage.processed).toHaveBeenCalledWith({ id: "invoice-task-id", name: "invoice", payload: { id: "1", amount: 42 } });
   });
 
   test("yields find errors and keeps polling", async () => {
-    const failedTask: AnyQueuedTask = { name: "email", payload: { to: "user@domain.com" } };
+    const failedTask: AnyQueuedTask = { id: "email-task-id", name: "email", payload: { to: "user@domain.com" } };
     const error = new QueueStorageFindError(failedTask, "storage unavailable");
     const storage = stubStorage([error, failedTask]);
     const queue = create({ tasks, storage, interval: 0 });
@@ -101,8 +101,8 @@ describe("create()", () => {
 
   test("yields TaskHandleError returned by a handler without marking the task processed", async () => {
     const storage = stubStorage([
-      { name: "email", payload: { to: "user@domain.com" } },
-      { name: "email", payload: { to: "user@domain.com" } },
+      { id: "email-task-id", name: "email", payload: { to: "user@domain.com" } },
+      { id: "email-task-id", name: "email", payload: { to: "user@domain.com" } },
     ]);
     const queue = create({ tasks, storage, interval: 0 });
     const failure = new TaskHandleError("could not send");
@@ -123,7 +123,7 @@ describe("create()", () => {
   });
 
   test("propagates handler exceptions without marking the task processed", async () => {
-    const storage = stubStorage([{ name: "email", payload: { to: "user@domain.com" } }]);
+    const storage = stubStorage([{ id: "email-task-id", name: "email", payload: { to: "user@domain.com" } }]);
     const queue = create({ tasks, storage, interval: 0 });
 
     const handler = queue.handle({

@@ -1,5 +1,7 @@
 # @aminnairi/queue
 
+[![continuous-integration](https://github.com/aminnairi/queue/actions/workflows/continuous-integration.yaml/badge.svg)](https://github.com/aminnairi/queue/actions/workflows/continuous-integration.yaml)
+
 > **Platform-agnostic queue system** – a tiny, type-safe queue that can be used
 > in Node, the browser, or any JavaScript runtime.
 

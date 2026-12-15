@@ -38,5 +38,8 @@ jobs:
       - name: Build sqlite example
         run: npm run build -w @aminnairi/queue-examples-sqlite
 
+      - name: Build worker example
+        run: npm run build -w @aminnairi/queue-examples-worker
+
       - name: Test @aminnairi/queue
         run: npm test -w @aminnairi/queue

@@ -1,5 +1,5 @@
 import { Infer, Payload } from "../payload";
-import { memory, MemoryQueueStorage, QueueStorage, QueueStorageFindError } from "../storage";
+import { memory, MemoryQueueStorage, QueuedTask, QueueStorage, QueueStorageFindError } from "../storage";
 import { InferPayload, Task } from "./task";
 import { seconds } from "../library/seconds";
 
@@ -42,24 +42,29 @@ export function create<T extends Task<string, Payload>>(options: CreateOptions<T
   }
 
   async function* handle(handlers: TaskHandlers<T>): AsyncGenerator<QueueStorageFindError | TaskHandleError | void> {
-    const task = await storage.find();
+    while (true) {
+      const task = await storage.find();
 
-    if (!task) {
+      if (!task) {
+        await seconds(interval);
+        continue;
+      }
+
+      if (task instanceof Error) {
+        yield task;
+        await seconds(interval);
+        continue;
+      }
+
+      const result = await handlers[task.name as T["name"]](task.payload as InferPayload<T>);
+
+      if (!(result instanceof Error)) {
+        await storage.processed(task as QueuedTask<T>);
+      }
+
+      yield result;
       await seconds(interval);
-      yield* handle(handlers);
-      return;
     }
-
-    if (task instanceof Error) {
-      yield task;
-      await seconds(interval);
-      yield* handle(handlers);
-      return;
-    }
-
-    yield handlers[task.name as T["name"]](task.payload as InferPayload<T>);
-    await seconds(interval);
-    yield* handle(handlers);
   }
 
   return {

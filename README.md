@@ -184,6 +184,7 @@ interface QueueStorage<T extends Task<string, Payload>> {
   send(task: QueuedTask<T>): Promise<void | QueueStorageSendError>;
   find(): Promise<QueuedTask<T> | QueueStorageFindError | undefined>;
   processed(task: QueuedTask<T>): Promise<void>;
+  retried(task: QueuedTask<T>): Promise<void>;
 }
 ```
 
@@ -197,6 +198,12 @@ interface QueueStorage<T extends Task<string, Payload>> {
 - `processed` is called by `queue.handle(...)` after a handler completes
   successfully, so the storage can delete the task or record when it was
   handled.
+- `retried` is called when a handler fails (returns a `TaskHandleError`
+  or throws): the task's `attempts` is incremented, `retriedAt` is
+  stamped, and the task becomes pending again **behind** the other
+  waiting tasks. Once its attempts reach the storage's `maxAttempts`
+  (default `3`, configurable via storage options), it is parked in the
+  dead-letter storage instead — the `failed_tasks` table for SQLite.
 
 Errors are **returned as values**, not thrown — always check for
 `instanceof Error` after `send`, and inside the `handle` loop.
@@ -218,6 +225,7 @@ const storage = Queue.storage.define(tasks, {
   find: async () => undefined,
   send: async () => {},
   processed: async () => {},
+  retried: async () => {},
 });
 
 const queue = Queue.create({ storage, tasks });
@@ -227,16 +235,11 @@ const queue = Queue.create({ storage, tasks });
 
 Please be aware of the behaviour of the current implementation:
 
-- **No retries or dead-letter handling.** A task is removed from storage
-  as soon as it is found by `find`, _before_ its handler runs. If the
-  handler fails, the task is lost — implement retries inside your handler
-  if you need them.
-- **No `start` / `stop`.** Processing is driven by consuming the async
-  generator returned by `queue.handle(...)`, which polls indefinitely.
-- **Handler errors are surfaced, not thrown.** `handle` yields whatever
-  the handler returns, `void` on success; handler exceptions are not
-  caught by the library.
-
+- **Retries are FIFO, with no backoff.** A failed task is requeued
+  behind the tasks already waiting (ordered by `retriedAt`), so on an
+  otherwise idle queue it is retried immediately. There is no delay or
+  exponential backoff, and no way to inspect or replay dead-lettered
+  tasks through the public API yet.
 ## 👷 Workers and clients
 
 A queue is typically used by **two kinds of processes** sharing the same

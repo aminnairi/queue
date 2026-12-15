@@ -1,4 +1,5 @@
 import * as Queue from "@aminnairi/queue";
+import { Table } from "console-table-printer";
 import { tasks } from "./tasks";
 
 // 1. Define the storage shared with the client
@@ -23,10 +24,29 @@ if (command === "failed") {
     console.log("[worker] No failed tasks");
   }
 
-  for (const task of failed) {
-    console.log(
-      `[worker] failed id=${task.id} name=${task.name} payload=${JSON.stringify(task.payload)} attempts=${task.attempts} failedAt=${task.failedAt === null ? "-" : new Date(task.failedAt).toISOString()}`,
-    );
+  if (failed.length > 0) {
+    const table = new Table({
+      title: "Failed tasks",
+      columns: [
+        { name: "id", title: "ID" },
+        { name: "name", title: "Name" },
+        { name: "payload", title: "Payload" },
+        { name: "attempts", title: "Attempts", alignment: "right" },
+        { name: "failedAt", title: "Failed at" },
+      ],
+    });
+
+    for (const task of failed) {
+      table.addRow({
+        id: task.id,
+        name: task.name,
+        payload: JSON.stringify(task.payload),
+        attempts: task.attempts,
+        failedAt: task.failedAt === null ? "-" : new Date(task.failedAt).toISOString(),
+      });
+    }
+
+    table.printTable();
   }
 } else if (command === "list") {
   const pending = await queue.list();
@@ -35,10 +55,29 @@ if (command === "failed") {
     console.log("[worker] No pending tasks");
   }
 
-  for (const task of pending) {
-    console.log(
-      `[worker] pending id=${task.id} name=${task.name} payload=${JSON.stringify(task.payload)} attempts=${task.attempts} retriedAt=${task.retriedAt === null ? "-" : new Date(task.retriedAt).toISOString()}`,
-    );
+  if (pending.length > 0) {
+    const table = new Table({
+      title: "Pending tasks",
+      columns: [
+        { name: "id", title: "ID" },
+        { name: "name", title: "Name" },
+        { name: "payload", title: "Payload" },
+        { name: "attempts", title: "Attempts", alignment: "right" },
+        { name: "retriedAt", title: "Retried at" },
+      ],
+    });
+
+    for (const task of pending) {
+      table.addRow({
+        id: task.id,
+        name: task.name,
+        payload: JSON.stringify(task.payload),
+        attempts: task.attempts,
+        retriedAt: task.retriedAt === null ? "-" : new Date(task.retriedAt).toISOString(),
+      });
+    }
+
+    table.printTable();
   }
 
   const failed = await queue.failed();

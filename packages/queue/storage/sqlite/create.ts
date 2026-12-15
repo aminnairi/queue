@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { define } from "..";
+import { define, QueueStorageOptions } from "..";
 import { Task } from "../../queue";
 import { Payload } from "../../payload";
 
@@ -18,7 +18,19 @@ const migrations: Array<Migration> = [
           data TEXT,
           created_at INTEGER,
           claimed_at INTEGER,
-          processed_at INTEGER
+          processed_at INTEGER,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          retried_at INTEGER
+        );
+        CREATE TABLE failed_tasks (
+          identifier TEXT PRIMARY KEY,
+          data TEXT,
+          created_at INTEGER,
+          claimed_at INTEGER,
+          processed_at INTEGER,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          retried_at INTEGER,
+          failed_at INTEGER
         )
       `);
     },
@@ -50,7 +62,9 @@ function migrate(database: DatabaseSync) {
 export const create = <Name extends string, T extends Task<Name, Payload>>(
   path: string,
   tasks: T[],
+  options: QueueStorageOptions = {},
 ) => {
+  const maxAttempts = options.maxAttempts ?? 3;
   const database = new DatabaseSync(path);
 
   migrate(database);
@@ -68,10 +82,10 @@ export const create = <Name extends string, T extends Task<Name, Payload>>(
             SELECT identifier
             FROM tasks
             WHERE claimed_at IS NULL AND processed_at IS NULL
-            ORDER BY created_at ASC, rowid ASC
+            ORDER BY COALESCE(retried_at, created_at) ASC, attempts ASC, rowid ASC
             LIMIT 1
           )
-          RETURNING data
+          RETURNING data, attempts, retried_at
         `)
         .get(Date.now());
 
@@ -85,7 +99,11 @@ export const create = <Name extends string, T extends Task<Name, Payload>>(
         return undefined;
       }
 
-      return JSON.parse(data);
+      return {
+        ...JSON.parse(data),
+        attempts: Number(row["attempts"]),
+        retriedAt: row["retried_at"] === null ? null : Number(row["retried_at"]),
+      };
     },
     send: async (task) => {
       const query = database.prepare(`
@@ -98,15 +116,53 @@ export const create = <Name extends string, T extends Task<Name, Payload>>(
       const query = database.prepare(`
         UPDATE tasks
         SET processed_at = ?
-        WHERE identifier = (
-          SELECT identifier
-          FROM tasks
-          WHERE data = ? AND processed_at IS NULL
-          ORDER BY rowid ASC
-          LIMIT 1
-        )
+        WHERE identifier = ? AND processed_at IS NULL
       `);
-      query.run(Date.now(), JSON.stringify(task));
+      query.run(Date.now(), task.id);
+    },
+    retried: async (task) => {
+      const row = database
+        .prepare("SELECT attempts FROM tasks WHERE identifier = ?")
+        .get(task.id);
+
+      if (row === undefined) {
+        return;
+      }
+
+      const attempts = Number(row["attempts"]) + 1;
+      const now = Date.now();
+
+      if (attempts >= maxAttempts) {
+        database.exec("BEGIN IMMEDIATE");
+
+        try {
+          database
+            .prepare(`
+              INSERT INTO failed_tasks(identifier, data, created_at, claimed_at, processed_at, attempts, retried_at, failed_at)
+              SELECT identifier, data, created_at, claimed_at, processed_at, ?, retried_at, ?
+              FROM tasks
+              WHERE identifier = ?
+            `)
+            .run(attempts, now, task.id);
+          database
+            .prepare("DELETE FROM tasks WHERE identifier = ?")
+            .run(task.id);
+          database.exec("COMMIT");
+        } catch (error) {
+          database.exec("ROLLBACK");
+          throw error;
+        }
+
+        return;
+      }
+
+      database
+        .prepare(`
+          UPDATE tasks
+          SET attempts = ?, retried_at = ?, claimed_at = NULL
+          WHERE identifier = ?
+        `)
+        .run(attempts, now, task.id);
     },
   });
 };

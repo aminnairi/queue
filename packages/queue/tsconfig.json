@@ -7,6 +7,11 @@
     "moduleResolution": "bundler",
     "types": [
       "node"
-    ]
-  }
+    ],
+    "noEmit": true
+  },
+  "exclude": [
+    "**/dist/**",
+    "**/node_modules/**"
+  ]
 }

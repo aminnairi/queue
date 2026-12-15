@@ -1,0 +1,22 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "declarationDir": "dist",
+    "rootDir": "."
+  },
+  "include": [
+    "index.ts",
+    "queue/**/*.ts",
+    "payload/**/*.ts",
+    "storage/**/*.ts",
+    "library/**/*.ts"
+  ],
+  "exclude": [
+    "**/*.test.ts",
+    "**/dist/**",
+    "**/node_modules/**"
+  ]
+}

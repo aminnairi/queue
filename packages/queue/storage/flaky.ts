@@ -16,17 +16,17 @@ export class FlakyQueueStorage<T extends Task<string, Payload>> implements Queue
       return new QueueStorageFindError(task, "no reason, just for fun")
     }
 
-    this.tasks.delete(task.name);
+    this.tasks.delete(task.id);
 
     return task;
   }
 
   public async send(task: QueuedTask<T>) {
-    this.tasks.set(task.name, task);
+    this.tasks.set(task.id, task);
   }
 
   public async processed(task: QueuedTask<T>) {
-    this.tasks.delete(task.name);
+    this.tasks.delete(task.id);
   }
 }
 

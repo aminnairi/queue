@@ -19,6 +19,7 @@ import * as Queue from "@aminnairi/queue";
 
 // 1. Define the tasks accepted by the queue
 const queue = Queue.create({
+  maxAttempts: 3, // dead-letter a task after 3 failed attempts (the default)
   tasks: [
     Queue.task({
       name: "email",
@@ -139,6 +140,32 @@ const queue = Queue.create({
   interval: 5, // poll every 5 seconds
 });
 ```
+
+### Retries and dead-lettering (`maxAttempts`)
+
+When a handler fails — by returning a `TaskHandleError` or by throwing —
+the task is not lost. Its `attempts` counter is incremented, `retriedAt`
+is stamped, and it becomes pending again **behind** the tasks already
+waiting, so one failing task never blocks the queue. Once its attempts
+reach the configured threshold, it stops being retried and is parked in
+the dead-letter storage instead (the `failed_tasks` table for SQLite).
+
+The threshold is the `maxAttempts` option of `Queue.create(...)`. It
+defaults to `3` — meaning a task's handler runs at most 3 times before
+the task is dead-lettered:
+
+```ts
+const queue = Queue.create({
+  tasks,
+  maxAttempts: 5, // dead-letter a task after 5 failed attempts
+});
+```
+
+Dead-lettered tasks can be inspected and managed through the queue
+itself: `queue.failed()` lists them, `queue.retry({ id })` /
+`queue.retryAll()` requeue them with a fresh attempt count, and
+`queue.remove({ id })` deletes one permanently (the worker example
+exposes the same operations as CLI commands).
 
 ## 📄 Defining tasks and payloads
 

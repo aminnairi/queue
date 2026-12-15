@@ -42,10 +42,10 @@ const queue = Queue.create({
 // 2. Handle every task sent to the queue
 const handler = queue.handle({
   email: async (email) => {
-    console.log(`Sending email (${JSON.stringify(email)})`);
+    console.log(`Sending email to ${email.to}`);
   },
   invoice: async (invoice) => {
-    console.log(`Sending invoice (${JSON.stringify(invoice)})...`);
+    console.log(`Sending invoice ${invoice.id}...`);
   },
 });
 
@@ -108,7 +108,7 @@ const queue = Queue.create({ storage, tasks });
 // 4. Handle and send tasks exactly as with the default storage
 const handler = queue.handle({
   email: async (email) => {
-    console.log(`Sending email (${JSON.stringify(email)})`);
+    console.log(`Sending email to ${email.to}`);
   },
 });
 

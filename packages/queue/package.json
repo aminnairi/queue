@@ -4,6 +4,9 @@
   "name": "@aminnairi/queue",
   "description": "Plateform-agnostic queue system",
   "version": "0.1.0",
+  "engines": {
+    "node": ">=22.24.0"
+  },
   "scripts": {
     "lint": "oxlint .",
     "prebuild": "npm run lint",

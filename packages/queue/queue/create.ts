@@ -36,6 +36,7 @@ export function create<T extends Task<string, Payload>>(options: CreateOptions<T
     payload: P,
   ) {
     return storage.send({
+      id: crypto.randomUUID(),
       name,
       payload,
     });

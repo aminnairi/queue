@@ -3,16 +3,13 @@
 > **Platform-agnostic queue system** – a tiny, type-safe queue that can be used
 > in Node, the browser, or any JavaScript runtime.
 
-Tasks are declared once, with a **name** and a **typed payload**. That single
-declaration drives everything else:
-
-- what `queue.send(name, payload)` accepts (checked at compile time),
-- what each handler passed to `queue.handle({...})` receives,
-- and what a storage backend must persist.
-
-Storage is pluggable: an in-memory backend is used by default, a SQLite
-backend (Node.js only) ships with the library, and custom backends only need
-to implement `send` / `find`.
+Tasks are declared once, with a **name** and a **typed payload**, and that
+single declaration drives everything else: it determines what
+`queue.send(name, payload)` accepts (checked at compile time), what each
+handler passed to `queue.handle({...})` receives, and what a storage backend
+must persist. Storage is pluggable, too — an in-memory backend is used by
+default, a SQLite backend (Node.js only) ships with the library, and custom
+backends only need to implement `send` / `find`.
 
 ## 📦 Install
 
@@ -71,10 +68,10 @@ if (error instanceof Error) {
   console.error(`Error while sending a new task: ${error.reason}`);
 }
 
-// 4. Consume the handler results/errors
-for await (const result of handler) {
-  if (result instanceof Error) {
-    console.error(result);
+// 4. Consume the handler errors
+for await (const error of handler) {
+  if (error instanceof Error) {
+    console.error(error);
     continue;
   }
 
@@ -88,8 +85,9 @@ for await (const result of handler) {
 
 ### Persistent storage with SQLite (Node.js)
 
-The SQLite backend stores tasks as JSON rows, so they survive restarts.
-Use a file path for persistence, or `":memory:"` for a transient database:
+The SQLite backend stores tasks as JSON rows in a database file, so they
+survive restarts. For quick demos or tests, `":memory:"` can be passed
+instead of a file path to use a transient, in-memory database:
 
 ```ts
 import * as Queue from "@aminnairi/queue";
@@ -109,9 +107,7 @@ const tasks = [
 ];
 
 // 2. Define the storage (the same task list that defines the queue)
-const storage = Queue.storage.sqlite.create(":memory:", tasks);
-//                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-//                or a file path, e.g. "./queue.sqlite"
+const storage = Queue.storage.sqlite.create("./database.sqlite", tasks);
 
 // 3. Define the queue with this storage
 const queue = Queue.create({ storage, tasks });
@@ -206,7 +202,7 @@ Errors are **returned as values**, not thrown — always check for
 | Backend                            | Factory                                     | Notes                                                                 |
 | ---------------------------------- | ------------------------------------------- | --------------------------------------------------------------------- |
 | In-memory (default)                | `Queue.storage.memory(tasks)`               | Used automatically when no `storage` is given to `Queue.create`.     |
-| SQLite (Node.js)                   | `Queue.storage.sqlite.create(path, tasks)`  | Persistent JSON rows in a `tasks` table; `":memory:"` for transient. |
+| SQLite (Node.js)                   | `Queue.storage.sqlite.create(path, tasks)`  | Persistent JSON rows in a `tasks` table; `":memory:"` can be used for quick tests or demos. |
 | Flaky (testing/demo)               | `Queue.storage.flaky(tasks)`                | Randomly fails `find` with a `QueueStorageFindError`.                |
 
 The classes `MemoryQueueStorage` and `FlakyQueueStorage` are exported as

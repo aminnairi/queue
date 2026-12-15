@@ -48,7 +48,7 @@ describe("sqlite storage", () => {
     const path = databasePath();
     const storage = create(path, tasks);
 
-    await storage.send({ name: "email", payload: { to: "user@domain.com" } });
+    await storage.send({ id: "task-id", name: "email", payload: { to: "user@domain.com" } });
 
     const { result, version } = rows(path);
 
@@ -63,20 +63,20 @@ describe("sqlite storage", () => {
     const path = databasePath();
     const storage = create(path, tasks);
 
-    await storage.send({ name: "email", payload: { to: "first@domain.com" } });
-    await storage.send({ name: "email", payload: { to: "second@domain.com" } });
+    await storage.send({ id: "first-id", name: "email", payload: { to: "first@domain.com" } });
+    await storage.send({ id: "second-id", name: "email", payload: { to: "second@domain.com" } });
 
     const found = await storage.find();
 
-    expect(found).toEqual({ name: "email", payload: { to: "first@domain.com" } });
+    expect(found).toEqual({ id: "first-id", name: "email", payload: { to: "first@domain.com" } });
     expect(rows(path).result[0]?.["claimed_at"]).toBeTypeOf("number");
     expect(rows(path).result[0]?.["processed_at"]).toBeNull();
 
     // A claimed task is not handed out twice.
-    expect(await storage.find()).toEqual({ name: "email", payload: { to: "second@domain.com" } });
+    expect(await storage.find()).toEqual({ id: "second-id", name: "email", payload: { to: "second@domain.com" } });
     expect(await storage.find()).toBeUndefined();
 
-    await storage.processed({ name: "email", payload: { to: "first@domain.com" } });
+    await storage.processed({ id: "first-id", name: "email", payload: { to: "first@domain.com" } });
 
     expect(rows(path).result[0]?.["processed_at"]).toBeTypeOf("number");
     expect(rows(path).result[1]?.["processed_at"]).toBeNull();
@@ -97,7 +97,7 @@ describe("sqlite storage", () => {
     `);
     existing
       .prepare("INSERT INTO tasks(identifier, data, created_at) VALUES(?, ?, ?)")
-      .run("existing-identifier", JSON.stringify({ name: "email", payload: { to: "existing@domain.com" } }), Date.now());
+      .run("existing-identifier", JSON.stringify({ id: "existing-task-id", name: "email", payload: { to: "existing@domain.com" } }), Date.now());
     existing.close();
 
     // The genesis migration is a plain CREATE TABLE: if the table
@@ -110,7 +110,7 @@ describe("sqlite storage", () => {
     expect(version?.["user_version"]).toEqual(0);
     expect(result).toHaveLength(1);
     expect(result[0]?.["data"]).toEqual(
-      JSON.stringify({ name: "email", payload: { to: "existing@domain.com" } }),
+      JSON.stringify({ id: "existing-task-id", name: "email", payload: { to: "existing@domain.com" } }),
     );
   });
 
@@ -186,8 +186,8 @@ describe("sqlite storage", () => {
   test("migration is idempotent when the database is reopened", async () => {
     const path = databasePath();
 
-    await create(path, tasks).send({ name: "email", payload: { to: "user@domain.com" } });
-    await create(path, tasks).send({ name: "email", payload: { to: "other@domain.com" } });
+    await create(path, tasks).send({ id: "task-id", name: "email", payload: { to: "user@domain.com" } });
+    await create(path, tasks).send({ id: "other-task-id", name: "email", payload: { to: "other@domain.com" } });
 
     const { result, version } = rows(path);
 

@@ -18,6 +18,7 @@ export class QueueStorageSendError extends Error {
 }
 
 export interface QueuedTask<T extends Task<string, Payload>> {
+  id: string
   name: T["name"]
   payload: Infer<Extract<T, { name: T["name"] }>["payload"]>
 }

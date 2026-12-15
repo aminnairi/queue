@@ -186,6 +186,7 @@ A storage backend implements the `QueueStorage<T>` interface:
 interface QueueStorage<T extends Task<string, Payload>> {
   send(task: QueuedTask<T>): Promise<void | QueueStorageSendError>;
   find(): Promise<QueuedTask<T> | QueueStorageFindError | undefined>;
+  processed(task: QueuedTask<T>): Promise<void>;
 }
 ```
 
@@ -193,6 +194,9 @@ interface QueueStorage<T extends Task<string, Payload>> {
 - `find` dequeues the next task, returns `undefined` when the queue is
   empty, or a `QueueStorageFindError` (carrying the task and a `reason`)
   when retrieval fails.
+- `processed` is called by `queue.handle(...)` after a handler completes
+  successfully, so the storage can delete the task or record when it was
+  handled.
 
 Errors are **returned as values**, not thrown — always check for
 `instanceof Error` after `send`, and inside the `handle` loop.
@@ -213,6 +217,7 @@ against a task list:
 const storage = Queue.storage.define(tasks, {
   find: async () => undefined,
   send: async () => {},
+  processed: async () => {},
 });
 
 const queue = Queue.create({ storage, tasks });

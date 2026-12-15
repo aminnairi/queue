@@ -231,15 +231,6 @@ const storage = Queue.storage.define(tasks, {
 const queue = Queue.create({ storage, tasks });
 ```
 
-## ⚠️ Current limitations
-
-Please be aware of the behaviour of the current implementation:
-
-- **Retries are FIFO, with no backoff.** A failed task is requeued
-  behind the tasks already waiting (ordered by `retriedAt`), so on an
-  otherwise idle queue it is retried immediately. There is no delay or
-  exponential backoff, and no way to inspect or replay dead-lettered
-  tasks through the public API yet.
 ## 👷 Workers and clients
 
 A queue is typically used by **two kinds of processes** sharing the same
@@ -333,3 +324,13 @@ and run with its `dev` / `build` / `start` scripts (Rolldown):
 ## 📄 License
 
 See [`LICENSE`](./LICENSE).
+
+## ⚠️ Current limitations
+
+Please be aware of the behaviour of the current implementation:
+
+- **Retries are FIFO, with no backoff.** A failed task is requeued
+  behind the tasks already waiting (ordered by `retriedAt`), so on an
+  otherwise idle queue it is retried immediately. There is no delay or
+  exponential backoff, and no way to inspect or replay dead-lettered
+  tasks through the public API yet.

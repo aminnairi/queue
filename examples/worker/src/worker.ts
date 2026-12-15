@@ -4,37 +4,98 @@ import { tasks } from "./tasks";
 // 1. Define the storage shared with the client
 const storage = Queue.storage.sqlite.create("./queue.sqlite", tasks);
 
-// 2. Define the queue (the worker never sends tasks, it only handles them)
+// 2. Define the queue
 const queue = Queue.create({
   storage,
   tasks,
 });
 
-// 3. Handle all tasks sent by clients
-const handler = queue.handle({
-  email: async (email) => {
-    console.log(`[worker] Sending email (${JSON.stringify(email)})`);
-  },
-  invoice: async (invoice) => {
-    console.log(`[worker] Sending invoice (${JSON.stringify(invoice)})...`);
-  },
-});
+// 3. Act as a CLI when a command argument is given:
+//    node dist/worker.js <command> [id]
+//    (npm run worker:failed, npm run worker:retry -- <id>, ...)
+const command = process.argv[2];
+const argument = process.argv[3];
 
-// 4. Report handler/storage errors
-for await (const error of handler) {
-  if (error instanceof Error) {
-    switch (error.name) {
-      case "QueueStorageFindError":
-        console.error(`[worker] Error while handling task (${JSON.stringify(error.task)}): ${error.reason}`);
-        break;
+if (command === "failed") {
+  const failed = await queue.failed();
 
-      default:
-        console.error(`[worker] There has been an unknown error: ${error.message}`);
-        break;
-    }
-
-    continue;
+  if (failed.length === 0) {
+    console.log("[worker] No failed tasks");
   }
 
-  console.log(`[worker] Task succeeded`);
+  for (const task of failed) {
+    console.log(
+      `[worker] failed id=${task.id} name=${task.name} payload=${JSON.stringify(task.payload)} attempts=${task.attempts} failedAt=${task.failedAt === null ? "-" : new Date(task.failedAt).toISOString()}`,
+    );
+  }
+} else if (command === "list") {
+  const pending = await queue.list();
+
+  if (pending.length === 0) {
+    console.log("[worker] No pending tasks");
+  }
+
+  for (const task of pending) {
+    console.log(
+      `[worker] pending id=${task.id} name=${task.name} payload=${JSON.stringify(task.payload)} attempts=${task.attempts} retriedAt=${task.retriedAt === null ? "-" : new Date(task.retriedAt).toISOString()}`,
+    );
+  }
+
+  const failed = await queue.failed();
+  console.log(`[worker] ${pending.length} pending task(s), ${failed.length} failed task(s)`);
+} else if (command === "retry") {
+  if (argument === undefined) {
+    console.error("[worker] Missing task id (or \"all\") for retry");
+    process.exitCode = 1;
+  } else if (argument === "all") {
+    const count = await queue.retryAll();
+
+    console.log(`[worker] Retried ${count} failed task(s)`);
+  } else {
+    const retried = await queue.retry({ id: argument });
+
+    console.log(retried ? `[worker] Retried task ${argument}` : `[worker] No failed task with id ${argument}`);
+    process.exitCode = retried ? 0 : 1;
+  }
+} else if (command === "remove") {
+  if (argument === undefined) {
+    console.error("[worker] Missing task id for remove");
+    process.exitCode = 1;
+  } else {
+    const removed = await queue.remove({ id: argument });
+
+    console.log(removed ? `[worker] Removed failed task ${argument}` : `[worker] No failed task with id ${argument}`);
+    process.exitCode = removed ? 0 : 1;
+  }
+} else if (command !== undefined) {
+  console.error(`[worker] Unknown command "${command}". Usage: worker [list|failed|retry <id>|retry all|remove <id>]`);
+  process.exitCode = 1;
+} else {
+  // 4. No command: run as a worker and handle all tasks sent by clients
+  const handler = queue.handle({
+    email: async (email) => {
+      console.log(`[worker] Sending email to ${email.to}`);
+    },
+    invoice: async (invoice) => {
+      console.log(`[worker] Sending invoice ${invoice.id}...`);
+    },
+  });
+
+  for await (const error of handler) {
+    if (error instanceof Error) {
+      switch (error.name) {
+        case "QueueStorageFindError":
+          console.error(`[worker] Error while handling task (${JSON.stringify(error.task)}): ${error.reason}`);
+          break;
+
+        default:
+          console.error(`[worker] There has been an unknown error: ${error.message}`);
+          break;
+      }
+
+      continue;
+    }
+
+    console.log(`[worker] Task succeeded`);
+  }
 }

@@ -1,14 +1,11 @@
-import { QueuedTask, QueueStorage, QueueStorageFindError, QueueStorageOptions, QueueStorageSendError } from ".";
+import { QueuedTask, QueueStorage, QueueStorageFindError, QueueStorageSendError } from ".";
 import { Payload } from "../payload";
 import { Task } from "../queue";
 
 export class MemoryQueueStorage<T extends Task<string, Payload>> implements QueueStorage<T> {
   private readonly failed = new Map<string, QueuedTask<T>>();
-  private readonly maxAttempts: number;
 
-  public constructor(private readonly tasks: Map<string, QueuedTask<T>> = new Map, options: QueueStorageOptions = {}) {
-    this.maxAttempts = options.maxAttempts ?? 3;
-  }
+  public constructor(private readonly tasks: Map<string, QueuedTask<T>> = new Map) {}
 
   public async find(): Promise<QueuedTask<T> | QueueStorageFindError | undefined> {
     const task = this.tasks.values().next().value;
@@ -30,12 +27,12 @@ export class MemoryQueueStorage<T extends Task<string, Payload>> implements Queu
     this.tasks.delete(task.id);
   }
 
-  public async retried(task: QueuedTask<T>) {
+  public async retried(task: QueuedTask<T>, maxAttempts: number) {
     const retriedTask: QueuedTask<T> = { ...task, attempts: task.attempts + 1, retriedAt: Date.now() };
 
     this.tasks.delete(task.id);
 
-    if (retriedTask.attempts >= this.maxAttempts) {
+    if (retriedTask.attempts >= maxAttempts) {
       this.failed.set(task.id, retriedTask);
       return;
     }
@@ -44,7 +41,7 @@ export class MemoryQueueStorage<T extends Task<string, Payload>> implements Queu
   }
 }
 
-export function memory<T extends Task<string, Payload>>(tasks: Array<T>, options: QueueStorageOptions = {}) {
+export function memory<T extends Task<string, Payload>>(tasks: Array<T>) {
   void tasks;
-  return new MemoryQueueStorage<T>(new Map(), options);
+  return new MemoryQueueStorage<T>();
 }

@@ -124,6 +124,22 @@ describe("create()", () => {
     expect(storage.processed).toHaveBeenCalledTimes(1);
   });
 
+  test("forwards the maxAttempts option from create() to storage.retried()", async () => {
+    const emailTask = { id: "email-task-id", attempts: 0, retriedAt: null, name: "email", payload: { to: "user@domain.com" } } as const;
+    const storage = stubStorage([emailTask]);
+    const queue = create({ tasks, storage, interval: 0, maxAttempts: 5 });
+
+    const handler = queue.handle({
+      email: async () => new TaskHandleError("could not send"),
+      invoice: async () => {},
+    });
+
+    await handler.next();
+    await handler.return(undefined);
+
+    expect(storage.retried).toHaveBeenCalledWith(emailTask, 5);
+  });
+
   test("yields handler exceptions as TaskHandleError instead of throwing, and retries the task", async () => {
     const emailTask = { id: "email-task-id", attempts: 0, retriedAt: null, name: "email", payload: { to: "user@domain.com" } } as const;
     const storage = stubStorage([emailTask, emailTask, emailTask, emailTask]);

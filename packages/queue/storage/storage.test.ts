@@ -110,7 +110,7 @@ describe("memory storage", () => {
     await storage.send({ id: "second-id", attempts: 0, retriedAt: null, name: "email", payload: { to: "second@domain.com" } });
 
     const first = await storage.find();
-    await storage.retried(first as AnyQueuedTask);
+    await storage.retried(first as AnyQueuedTask, 3);
 
     expect(await storage.find()).toEqual({ id: "second-id", attempts: 0, retriedAt: null, name: "email", payload: { to: "second@domain.com" } });
     const retried = await storage.find();
@@ -119,11 +119,11 @@ describe("memory storage", () => {
   });
 
   test("retried() parks the task instead of requeuing it once maxAttempts is reached", async () => {
-    const storage = memory(tasks, { maxAttempts: 1 });
+    const storage = memory(tasks);
 
     await storage.send(emailTask);
     const found = await storage.find();
-    await storage.retried(found as AnyQueuedTask);
+    await storage.retried(found as AnyQueuedTask, 1);
 
     expect(await storage.find()).toBeUndefined();
   });
@@ -192,7 +192,7 @@ describe("flaky storage", () => {
     await storage.send({ id: "second-id", attempts: 0, retriedAt: null, name: "email", payload: { to: "second@domain.com" } });
 
     const first = await storage.find();
-    await storage.retried(first as AnyQueuedTask);
+    await storage.retried(first as AnyQueuedTask, 3);
 
     expect((await storage.find() as AnyQueuedTask)?.id).toBe("second-id");
     expect((await storage.find() as AnyQueuedTask)?.attempts).toBe(1);
@@ -201,11 +201,11 @@ describe("flaky storage", () => {
   test("retried() parks the task once maxAttempts is reached", async () => {
     vi.spyOn(Math, "random").mockReturnValue(0.1);
 
-    const storage = flaky(tasks, { maxAttempts: 1 });
+    const storage = flaky(tasks);
 
     await storage.send(emailTask);
     const found = await storage.find();
-    await storage.retried(found as AnyQueuedTask);
+    await storage.retried(found as AnyQueuedTask, 1);
 
     expect(await storage.find()).toBeUndefined();
   });

@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { define, QueueStorageOptions } from "..";
+import { define } from "..";
 import { Task } from "../../queue";
 import { Payload } from "../../payload";
 
@@ -62,9 +62,7 @@ function migrate(database: DatabaseSync) {
 export const create = <Name extends string, T extends Task<Name, Payload>>(
   path: string,
   tasks: T[],
-  options: QueueStorageOptions = {},
 ) => {
-  const maxAttempts = options.maxAttempts ?? 3;
   const database = new DatabaseSync(path);
 
   migrate(database);
@@ -120,7 +118,7 @@ export const create = <Name extends string, T extends Task<Name, Payload>>(
       `);
       query.run(Date.now(), task.id);
     },
-    retried: async (task) => {
+    retried: async (task, maxAttempts) => {
       const row = database
         .prepare("SELECT attempts FROM tasks WHERE identifier = ?")
         .get(task.id);

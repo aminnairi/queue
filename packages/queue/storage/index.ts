@@ -36,14 +36,10 @@ export interface QueueStorage<T extends Task<string, Payload>> {
   /**
    * Requeue a task whose handler failed: increment its attempts, stamp
    * `retriedAt`, and make it pending again behind the other tasks. Once
-   * its attempts reach the storage's maximum, park it in the dead-letter
+   * its attempts reach `maxAttempts`, park it in the dead-letter
    * storage instead of making it pending again.
    */
-  retried(task: QueuedTask<T>): Promise<void>
-}
-
-export interface QueueStorageOptions {
-  maxAttempts?: number
+  retried(task: QueuedTask<T>, maxAttempts: number): Promise<void>
 }
 
 export function define<T extends Task<string, Payload>>(tasks: T[], storage: QueueStorage<T>): QueueStorage<T> {

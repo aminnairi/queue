@@ -1,5 +1,4 @@
 import { DatabaseSync } from "node:sqlite";
-import { randomUUID } from "node:crypto";
 import { define } from "..";
 import { Task } from "../../queue";
 import { Payload } from "../../payload";
@@ -92,7 +91,7 @@ export const create = <Name extends string, T extends Task<Name, Payload>>(
         INSERT INTO tasks(identifier, data, created_at, claimed_at, processed_at)
         VALUES(?, ?, ?, NULL, NULL)
       `);
-      query.run(randomUUID(), JSON.stringify(task), Date.now());
+      query.run(task.id, JSON.stringify(task), Date.now());
     },
     processed: async (task) => {
       const query = database.prepare(`

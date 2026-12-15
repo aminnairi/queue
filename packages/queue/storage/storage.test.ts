@@ -27,7 +27,7 @@ const tasks = [
 type Tasks = typeof tasks[number];
 type AnyQueuedTask = QueuedTask<Tasks>;
 
-const emailTask: AnyQueuedTask = { name: "email", payload: { to: "user@domain.com" } };
+const emailTask: AnyQueuedTask = { id: "email-task-id", name: "email", payload: { to: "user@domain.com" } };
 
 describe("storage errors", () => {
   test("QueueStorageFindError carries the task and the reason", () => {
@@ -68,25 +68,26 @@ describe("memory storage", () => {
     const storage = new MemoryQueueStorage<Tasks>();
 
     await storage.send(emailTask);
-    await storage.send({ name: "invoice", payload: { id: "1", amount: 12.5 } });
+    await storage.send({ id: "invoice-task-id", name: "invoice", payload: { id: "1", amount: 12.5 } });
 
     expect(await storage.find()).toEqual(emailTask);
-    expect(await storage.find()).toEqual({ name: "invoice", payload: { id: "1", amount: 12.5 } });
+    expect(await storage.find()).toEqual({ id: "invoice-task-id", name: "invoice", payload: { id: "1", amount: 12.5 } });
     expect(await storage.find()).toBeUndefined();
   });
 
-  test("sending a second task with the same name overwrites the first", async () => {
+  test("several pending tasks can share the same name", async () => {
     const storage = new MemoryQueueStorage<Tasks>();
 
-    await storage.send({ name: "email", payload: { to: "first@domain.com" } });
-    await storage.send({ name: "email", payload: { to: "second@domain.com" } });
+    await storage.send({ id: "first-id", name: "email", payload: { to: "first@domain.com" } });
+    await storage.send({ id: "second-id", name: "email", payload: { to: "second@domain.com" } });
 
-    expect(await storage.find()).toEqual({ name: "email", payload: { to: "second@domain.com" } });
+    expect(await storage.find()).toEqual({ id: "first-id", name: "email", payload: { to: "first@domain.com" } });
+    expect(await storage.find()).toEqual({ id: "second-id", name: "email", payload: { to: "second@domain.com" } });
     expect(await storage.find()).toBeUndefined();
   });
 
   test("accepts a pre-populated task map", async () => {
-    const map = new Map<string, AnyQueuedTask>([["email", emailTask]]);
+    const map = new Map<string, AnyQueuedTask>([["email-task-id", emailTask]]);
     const storage = new MemoryQueueStorage<Tasks>(map);
 
     expect(await storage.find()).toEqual(emailTask);
@@ -141,7 +142,7 @@ describe("flaky storage", () => {
   test("accepts a pre-populated task map", async () => {
     vi.spyOn(Math, "random").mockReturnValue(0.1);
 
-    const map = new Map<string, AnyQueuedTask>([["email", emailTask]]);
+    const map = new Map<string, AnyQueuedTask>([["email-task-id", emailTask]]);
     const storage = new FlakyQueueStorage<Tasks>(map);
 
     expect(await storage.find()).toEqual(emailTask);

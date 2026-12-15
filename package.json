@@ -2,6 +2,7 @@
   "workspaces": [
     "packages/queue",
     "examples/simple",
-    "examples/sqlite"
+    "examples/sqlite",
+    "examples/worker"
   ]
 }

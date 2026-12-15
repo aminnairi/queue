@@ -184,7 +184,7 @@ interface QueueStorage<T extends Task<string, Payload>> {
   send(task: QueuedTask<T>): Promise<void | QueueStorageSendError>;
   find(): Promise<QueuedTask<T> | QueueStorageFindError | undefined>;
   processed(task: QueuedTask<T>): Promise<void>;
-  retried(task: QueuedTask<T>): Promise<void>;
+  retried(task: QueuedTask<T>, maxAttempts: number): Promise<void>;
 }
 ```
 
@@ -201,8 +201,8 @@ interface QueueStorage<T extends Task<string, Payload>> {
 - `retried` is called when a handler fails (returns a `TaskHandleError`
   or throws): the task's `attempts` is incremented, `retriedAt` is
   stamped, and the task becomes pending again **behind** the other
-  waiting tasks. Once its attempts reach the storage's `maxAttempts`
-  (default `3`, configurable via storage options), it is parked in the
+  waiting tasks. Once its attempts reach `maxAttempts` (the
+  `maxAttempts` option of `Queue.create(...)`, default `3`), it is parked in the
   dead-letter storage instead — the `failed_tasks` table for SQLite.
 
 Errors are **returned as values**, not thrown — always check for

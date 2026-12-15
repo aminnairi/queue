@@ -1,5 +1,5 @@
 import { Infer, Payload } from "../payload";
-import { memory, MemoryQueueStorage, QueuedTask, QueueStorage, QueueStorageFindError } from "../storage";
+import { memory, QueuedTask, QueueStorage, QueueStorageFindError } from "../storage";
 import { InferPayload, Task } from "./task";
 import { seconds } from "../library/seconds";
 

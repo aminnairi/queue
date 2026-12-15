@@ -23,6 +23,7 @@ function stubStorage(findResults: Array<AnyQueuedTask | QueueStorageFindError | 
     find: vi.fn(async () => findResults.shift()),
     send: vi.fn(async () => undefined),
     processed: vi.fn(async () => undefined),
+    retried: vi.fn(async () => undefined),
   };
 
   return storage;
@@ -57,8 +58,8 @@ describe("create()", () => {
   test("waits and retries when find() returns nothing, then handles the task", async () => {
     const storage = stubStorage([
       undefined,
-      { id: "invoice-task-id", name: "invoice", payload: { id: "1", amount: 42 } },
-      { id: "email-task-id", name: "email", payload: { to: "user@domain.com" } },
+      { id: "invoice-task-id", attempts: 0, retriedAt: null, name: "invoice", payload: { id: "1", amount: 42 } },
+      { id: "email-task-id", attempts: 0, retriedAt: null, name: "email", payload: { to: "user@domain.com" } },
     ]);
     const queue = create({ tasks, storage, interval: 0 });
 
@@ -76,11 +77,11 @@ describe("create()", () => {
 
     expect(storage.find).toHaveBeenCalledTimes(3);
     expect(handled).toEqual([{ id: "1", amount: 42 }]);
-    expect(storage.processed).toHaveBeenCalledWith({ id: "invoice-task-id", name: "invoice", payload: { id: "1", amount: 42 } });
+    expect(storage.processed).toHaveBeenCalledWith({ id: "invoice-task-id", attempts: 0, retriedAt: null, name: "invoice", payload: { id: "1", amount: 42 } });
   });
 
   test("yields find errors and keeps polling", async () => {
-    const failedTask: AnyQueuedTask = { id: "email-task-id", name: "email", payload: { to: "user@domain.com" } };
+    const failedTask: AnyQueuedTask = { id: "email-task-id", attempts: 0, retriedAt: null, name: "email", payload: { to: "user@domain.com" } };
     const error = new QueueStorageFindError(failedTask, "storage unavailable");
     const storage = stubStorage([error, failedTask]);
     const queue = create({ tasks, storage, interval: 0 });
@@ -101,8 +102,8 @@ describe("create()", () => {
 
   test("yields TaskHandleError returned by a handler without marking the task processed", async () => {
     const storage = stubStorage([
-      { id: "email-task-id", name: "email", payload: { to: "user@domain.com" } },
-      { id: "email-task-id", name: "email", payload: { to: "user@domain.com" } },
+      { id: "email-task-id", attempts: 0, retriedAt: null, name: "email", payload: { to: "user@domain.com" } },
+      { id: "email-task-id", attempts: 0, retriedAt: null, name: "email", payload: { to: "user@domain.com" } },
     ]);
     const queue = create({ tasks, storage, interval: 0 });
     const failure = new TaskHandleError("could not send");
@@ -118,23 +119,43 @@ describe("create()", () => {
     await handler.return(undefined);
 
     expect(step.value).toBe(failure);
-    // Only the second (successful) attempt is marked processed, not the failed one.
+    // The failed attempt is retried; only the second (successful) one is processed.
+    expect(storage.retried).toHaveBeenCalledTimes(1);
     expect(storage.processed).toHaveBeenCalledTimes(1);
   });
 
-  test("propagates handler exceptions without marking the task processed", async () => {
-    const storage = stubStorage([{ id: "email-task-id", name: "email", payload: { to: "user@domain.com" } }]);
+  test("yields handler exceptions as TaskHandleError instead of throwing, and retries the task", async () => {
+    const emailTask = { id: "email-task-id", attempts: 0, retriedAt: null, name: "email", payload: { to: "user@domain.com" } } as const;
+    const storage = stubStorage([emailTask, emailTask, emailTask, emailTask]);
     const queue = create({ tasks, storage, interval: 0 });
+    const thrown = new TaskHandleError("already a handle error");
+
+    const failures: Array<unknown> = [new Error("smtp down"), thrown, "plain string failure"];
+    let attempts = 0;
 
     const handler = queue.handle({
       email: async () => {
-        throw new Error("smtp down");
+        if (attempts < failures.length) {
+          throw failures[attempts++];
+        }
       },
       invoice: async () => {},
     });
 
-    await expect(handler.next()).rejects.toThrow("smtp down");
-    expect(storage.processed).not.toHaveBeenCalled();
+    const first = await handler.next();
+    const second = await handler.next();
+    const third = await handler.next();
+    const fourth = await handler.next();
+    await handler.return(undefined);
+
+    expect(first.value).toBeInstanceOf(TaskHandleError);
+    expect((first.value as TaskHandleError).message).toBe("smtp down");
+    expect(second.value).toBe(thrown);
+    expect(third.value).toBeInstanceOf(TaskHandleError);
+    expect((third.value as TaskHandleError).message).toBe("plain string failure");
+    expect(fourth.value).toBeUndefined();
+    expect(storage.retried).toHaveBeenCalledTimes(3);
+    expect(storage.processed).toHaveBeenCalledTimes(1);
   });
 
 });

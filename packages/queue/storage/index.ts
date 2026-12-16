@@ -85,3 +85,4 @@ export function define<T extends Task<string, Payload>>(tasks: T[], storage: Que
 export * from "./memory";
 export * from "./flaky";
 export * as sqlite from "./sqlite";
+export * as indexedDB from "./indexeddb";

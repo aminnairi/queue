@@ -269,6 +269,7 @@ Errors are **returned as values**, not thrown — always check for
 | ---------------------------------- | ------------------------------------------- | --------------------------------------------------------------------- |
 | In-memory (default)                | `Queue.storage.memory(tasks)`               | Used automatically when no `storage` is given to `Queue.create`.     |
 | SQLite (Node.js)                   | `Queue.storage.sqlite.create(path, tasks)`  | Persistent JSON rows in a `tasks` table; `":memory:"` can be used for quick tests or demos. |
+| IndexedDB (browser & Web Workers)  | `Queue.storage.indexedDB.create(name, tasks)` | Transactional object stores (`tasks` + `failed_tasks`) in the browser, usable from workers; atomic claims across tabs/workers. |
 | Flaky (testing/demo)               | `Queue.storage.flaky(tasks)`                | Randomly fails `find` with a `QueueStorageFindError`.                |
 
 The classes `MemoryQueueStorage` and `FlakyQueueStorage` are exported as

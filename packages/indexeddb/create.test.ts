@@ -66,6 +66,39 @@ describe("indexedDB storage", () => {
     expect(await storage.find()).toBeUndefined();
   });
 
+  test("find() claims tasks by eligibility, then attempts, then insertion order (deterministic ties)", async () => {
+    const name = databaseName();
+    const storage = create(name, tasks);
+
+    const database = await openRaw(name);
+    const transaction = database.transaction("tasks", "readwrite");
+    const store = transaction.objectStore("tasks");
+
+    const record = (id: string, created_at: number, eligible_at: number | null, attempts: number) => ({
+      identifier: id,
+      data: JSON.stringify({ id, attempts, retriedAt: null, failedAt: null, eligibleAt: eligible_at, name: "email", payload: { to: "user@domain.com" } }),
+      created_at,
+      claimed_at: null,
+      processed_at: null,
+      attempts,
+      retried_at: null,
+      eligible_at,
+    });
+
+    await requestToPromise(store.add(record("r1", 100, 100, 2)));
+    await requestToPromise(store.add(record("r2", 100, 100, 1)));
+    await requestToPromise(store.add(record("r3", 100, 100, 1)));
+    await requestToPromise(store.add(record("r4", 50, null, 9)));
+    await new Promise<void>((resolve) => (transaction.oncomplete = () => resolve()));
+    database.close();
+
+    expect((await storage.find())?.id).toBe("r4");
+    expect((await storage.find())?.id).toBe("r2");
+    expect((await storage.find())?.id).toBe("r3");
+    expect((await storage.find())?.id).toBe("r1");
+    expect(await storage.find()).toBeUndefined();
+  });
+
   test("processed() records processed_at and the task is no longer listed or claimed", async () => {
     const name = databaseName();
     const storage = create(name, tasks);

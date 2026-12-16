@@ -1,0 +1,18 @@
+{
+  "$schema": "https://www.schemastore.org/package.json",
+  "type": "module",
+  "private": true,
+  "name": "@aminnairi/queue-examples-web-worker",
+  "scripts": {
+    "dev": "vite",
+    "lint": "oxlint .",
+    "prebuild": "npm run lint",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "oxlint": "^1.98.0",
+    "vite": "^8.4.4"
+  }
+}

@@ -32,6 +32,12 @@ jobs:
       - name: Build @aminnairi/queue
         run: npm run build -w @aminnairi/queue
 
+      - name: Build @aminnairi/queue-sqlite
+        run: npm run build -w @aminnairi/queue-sqlite
+
+      - name: Build @aminnairi/queue-indexeddb
+        run: npm run build -w @aminnairi/queue-indexeddb
+
       - name: Build simple example
         run: npm run build -w @aminnairi/queue-examples-simple
 
@@ -41,5 +47,14 @@ jobs:
       - name: Build worker example
         run: npm run build -w @aminnairi/queue-examples-worker
 
+      - name: Build web worker example
+        run: npm run build -w @aminnairi/queue-examples-web-worker
+
       - name: Test @aminnairi/queue
         run: npm test -w @aminnairi/queue
+
+      - name: Test @aminnairi/queue-sqlite
+        run: npm test -w @aminnairi/queue-sqlite
+
+      - name: Test @aminnairi/queue-indexeddb
+        run: npm test -w @aminnairi/queue-indexeddb

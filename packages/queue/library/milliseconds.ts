@@ -1,7 +1,7 @@
-export function seconds(value: number) {
+export function milliseconds(value: number) {
   return new Promise<void>(resolve => {
     setTimeout(() => {
       resolve();
-    }, value * 1000);
+    }, value);
   });
 }

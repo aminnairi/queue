@@ -1,16 +1,16 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { seconds } from "./seconds";
+import { milliseconds } from "./milliseconds";
 
-describe("seconds()", () => {
+describe("milliseconds()", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  test("resolves after the given number of seconds", async () => {
+  test("resolves after the given number of milliseconds", async () => {
     vi.useFakeTimers();
 
     let resolved = false;
-    const promise = seconds(2).then(() => {
+    const promise = milliseconds(2000).then(() => {
       resolved = true;
     });
 
@@ -22,10 +22,10 @@ describe("seconds()", () => {
     expect(resolved).toBe(true);
   });
 
-  test("resolves immediately for 0 seconds", async () => {
+  test("resolves immediately for 0 milliseconds", async () => {
     vi.useFakeTimers();
 
-    const promise = seconds(0);
+    const promise = milliseconds(0);
 
     await vi.advanceTimersByTimeAsync(0);
     await expect(promise).resolves.toBeUndefined();

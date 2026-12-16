@@ -1,5 +1,5 @@
 import { Infer, Payload } from "../payload";
-import { memory, QueuedTask, QueueStorage, QueueStorageFindError } from "../storage";
+import { memory, QueuedTask, QueueStorage, QueueStorageFindError, QueueStorageParseError } from "../storage";
 import { InferPayload, Task } from "./task";
 import { milliseconds } from "../library/milliseconds";
 
@@ -68,7 +68,7 @@ export function create<T extends Task<string, Payload>>(options: CreateOptions<T
     });
   }
 
-  async function* handle(handlers: TaskHandlers<T>): AsyncGenerator<QueueStorageFindError | TaskHandleError | void> {
+  async function* handle(handlers: TaskHandlers<T>): AsyncGenerator<QueueStorageFindError | QueueStorageParseError | TaskHandleError | void> {
     while (true) {
       const task = await storage.find();
 
@@ -114,7 +114,13 @@ export function create<T extends Task<string, Payload>>(options: CreateOptions<T
   }
 
   async function retry({ id }: { id: string }) {
-    const task = (await storage.failed()).find((candidate) => candidate.id === id);
+    const failed = await storage.failed();
+
+    if (failed instanceof Error) {
+      return failed;
+    }
+
+    const task = failed.find((candidate) => candidate.id === id);
 
     if (task === undefined) {
       return;
@@ -126,6 +132,10 @@ export function create<T extends Task<string, Payload>>(options: CreateOptions<T
   async function retryAll() {
     const tasks = await storage.failed();
 
+    if (tasks instanceof Error) {
+      return tasks;
+    }
+
     for (const task of tasks) {
       const error = await storage.retry(task);
 
@@ -136,7 +146,13 @@ export function create<T extends Task<string, Payload>>(options: CreateOptions<T
   }
 
   async function remove({ id }: { id: string }) {
-    const task = (await storage.failed()).find((candidate) => candidate.id === id);
+    const failed = await storage.failed();
+
+    if (failed instanceof Error) {
+      return failed;
+    }
+
+    const task = failed.find((candidate) => candidate.id === id);
 
     if (task === undefined) {
       return;

@@ -7,7 +7,7 @@ import { payload, task, create as createQueue } from "@aminnairi/queue";
 
 const { object, string } = payload;
 import { create } from "./create";
-import { QueueStorageRemoveError, QueueStorageRetryError, type QueuedTask } from "@aminnairi/queue";
+import { QueueStorageParseError, QueueStorageRemoveError, QueueStorageRetryError, type QueuedTask } from "@aminnairi/queue";
 import { sqlite } from "./index";
 
 const tasks = [
@@ -182,7 +182,7 @@ describe("sqlite storage", () => {
     expect(rows(path).result[0]?.["processed_at"]).toBeTypeOf("number");
   });
 
-  test("find() returns undefined for a row whose data is not a string", async () => {
+  test("find() returns a QueueStorageParseError for a row whose data is not a string", async () => {
     const path = databasePath();
     const storage = create(path, tasks);
 
@@ -192,7 +192,11 @@ describe("sqlite storage", () => {
       .run("null-data", Date.now());
     database.close();
 
-    expect(await storage.find()).toBeUndefined();
+    const result = await storage.find();
+
+    expect(result).toBeInstanceOf(QueueStorageParseError);
+    expect((result as QueueStorageParseError).id).toBe("null-data");
+    expect((result as QueueStorageParseError).reason).toBe("stored data is not a string");
   });
 
   test("retried() sends the task to the back of the queue", async () => {
@@ -228,7 +232,7 @@ describe("sqlite storage", () => {
 
     expect(await storage.find()).toBeUndefined();
 
-    const listed = await storage.failed();
+    const listed = (await storage.failed()) as Array<QueuedTask<typeof tasks[number]>>;
     expect(listed).toHaveLength(1);
     expect(listed[0]?.retriedAt).toBeTypeOf("number");
 
@@ -255,7 +259,7 @@ describe("sqlite storage", () => {
     const found = await storage.find();
     await storage.retried(found as QueuedTask<typeof tasks[number]>, 1, 0, 0);
 
-    const failed = await storage.failed();
+    const failed = (await storage.failed()) as Array<QueuedTask<typeof tasks[number]>>;
     expect(failed).toHaveLength(1);
     expect(failed[0]?.id).toBe("task-id");
     expect(failed[0]?.attempts).toBe(1);
@@ -272,7 +276,7 @@ describe("sqlite storage", () => {
     await storage.retried(requeued as QueuedTask<typeof tasks[number]>, 1, 0, 0);
     expect(await storage.failed()).toHaveLength(1);
 
-    await storage.remove((await storage.failed())[0]!);
+    await storage.remove(((await storage.failed()) as Array<QueuedTask<typeof tasks[number]>>)[0]!);
 
     expect(await storage.failed()).toEqual([]);
     expect(await storage.find()).toBeUndefined();
@@ -293,7 +297,7 @@ describe("sqlite storage", () => {
       );
     database.close();
 
-    const failed = await storage.failed();
+    const failed = (await storage.failed()) as Array<QueuedTask<typeof tasks[number]>>;
 
     expect(failed).toHaveLength(1);
     expect(failed[0]?.retriedAt).toBeNull();
@@ -307,7 +311,7 @@ describe("sqlite storage", () => {
     await storage.send({ id: "task-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "user@domain.com" } });
     const found = await storage.find();
     await storage.retried(found as QueuedTask<typeof tasks[number]>, 1, 0, 0);
-    const failed = await storage.failed();
+    const failed = (await storage.failed()) as Array<QueuedTask<typeof tasks[number]>>;
 
     const database = new DatabaseSync(path);
     database.exec("DROP TABLE tasks");
@@ -328,13 +332,13 @@ describe("sqlite storage", () => {
     await storage.send({ id: "first-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "first@domain.com" } });
     await storage.send({ id: "second-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "second@domain.com" } });
 
-    expect((await storage.list()).map((task) => task.id)).toEqual(["first-id", "second-id"]);
+    expect(((await storage.list()) as Array<QueuedTask<typeof tasks[number]>>).map((task) => task.id)).toEqual(["first-id", "second-id"]);
 
     const first = await storage.find();
     await storage.retried(first as QueuedTask<typeof tasks[number]>, 3, 0, 0);
 
     // The retried task goes back behind the other pending task.
-    const listed = await storage.list();
+    const listed = (await storage.list()) as Array<QueuedTask<typeof tasks[number]>>;
     expect(listed.map((task) => task.id)).toEqual(["second-id", "first-id"]);
     expect(listed[1]?.attempts).toBe(1);
     expect(listed[1]?.retriedAt).toBeTypeOf("number");
@@ -342,7 +346,7 @@ describe("sqlite storage", () => {
     // Claimed and processed tasks are not pending.
     const second = await storage.find();
     await storage.processed(second as QueuedTask<typeof tasks[number]>);
-    expect((await storage.list()).map((task) => task.id)).toEqual(["first-id"]);
+    expect(((await storage.list()) as Array<QueuedTask<typeof tasks[number]>>).map((task) => task.id)).toEqual(["first-id"]);
   });
 
   test("remove() returns a QueueStorageRemoveError instead of throwing when deleting fails", async () => {
@@ -369,7 +373,7 @@ describe("sqlite storage", () => {
     const found = await storage.find();
     await storage.retried(found as QueuedTask<typeof tasks[number]>, 3, 1000, 1000);
 
-    const listed = await storage.list();
+    const listed = (await storage.list()) as Array<QueuedTask<typeof tasks[number]>>;
     expect(listed).toHaveLength(1);
     expect(listed[0]?.eligibleAt).toBeGreaterThanOrEqual((listed[0]?.retriedAt ?? 0) + 1000);
     expect(listed[0]?.eligibleAt).toBeLessThanOrEqual((listed[0]?.retriedAt ?? 0) + 2000);
@@ -450,5 +454,160 @@ describe("sqlite storage", () => {
 
     expect(version?.["user_version"]).toEqual(1);
     expect(result).toHaveLength(2);
+  });
+
+  // --- Corrupt stored data -------------------------------------------------
+
+  const corruptTask = (path: string, data: string | null) => {
+    const database = new DatabaseSync(path);
+    database.prepare("UPDATE tasks SET data = ? WHERE identifier = ?").run(data, "task-id");
+    database.close();
+  };
+
+  const unprocessableRows = (path: string) => {
+    const database = new DatabaseSync(path, { readOnly: true });
+    const result = database.prepare("SELECT identifier, data, unprocessable_at FROM unprocessable_tasks ORDER BY rowid").all();
+    database.close();
+    return result;
+  };
+
+  test("find() returns a QueueStorageParseError and quarantines invalid JSON", async () => {
+    const path = databasePath();
+    const storage = create(path, tasks);
+
+    await storage.send({ id: "task-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "user@domain.com" } });
+    corruptTask(path, "{not json");
+
+    const result = await storage.find();
+
+    expect(result).toBeInstanceOf(QueueStorageParseError);
+    expect((result as QueueStorageParseError).id).toBe("task-id");
+    expect((result as QueueStorageParseError).reason).toBe("stored data is not valid JSON");
+
+    const quarantined = unprocessableRows(path);
+    expect(quarantined).toHaveLength(1);
+    expect(quarantined[0]?.["identifier"]).toBe("task-id");
+    expect(quarantined[0]?.["data"]).toBe("{not json");
+    expect(quarantined[0]?.["unprocessable_at"]).toBeTypeOf("number");
+    expect(rows(path).result).toHaveLength(0);
+    expect(await storage.find()).toBeUndefined();
+  });
+
+  test("find() returns a QueueStorageParseError when data is not a string", async () => {
+    const path = databasePath();
+    const storage = create(path, tasks);
+
+    await storage.send({ id: "task-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "user@domain.com" } });
+    corruptTask(path, null);
+
+    const result = await storage.find();
+
+    expect(result).toBeInstanceOf(QueueStorageParseError);
+    expect((result as QueueStorageParseError).reason).toBe("stored data is not a string");
+  });
+
+  test("find() returns a QueueStorageParseError when stored data is not an object", async () => {
+    const path = databasePath();
+    const storage = create(path, tasks);
+
+    await storage.send({ id: "task-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "user@domain.com" } });
+    corruptTask(path, "[1,2]");
+
+    const result = await storage.find();
+
+    expect(result).toBeInstanceOf(QueueStorageParseError);
+    expect((result as QueueStorageParseError).reason).toBe("stored data is not an object");
+  });
+
+  test("find() returns a QueueStorageParseError when the task name matches no declared task", async () => {
+    const path = databasePath();
+    const storage = create(path, tasks);
+
+    await storage.send({ id: "task-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "user@domain.com" } });
+    corruptTask(path, JSON.stringify({ id: "task-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "unknown", payload: { to: "user@domain.com" } }));
+
+    const result = await storage.find();
+
+    expect(result).toBeInstanceOf(QueueStorageParseError);
+    expect((result as QueueStorageParseError).reason).toBe("stored data does not match any declared task");
+  });
+
+  test("find() returns a QueueStorageParseError when the payload does not match the schema", async () => {
+    const path = databasePath();
+    const storage = create(path, tasks);
+
+    await storage.send({ id: "task-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "user@domain.com" } });
+    corruptTask(path, JSON.stringify({ id: "task-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: 42 } }));
+
+    const result = await storage.find();
+
+    expect(result).toBeInstanceOf(QueueStorageParseError);
+    expect((result as QueueStorageParseError).reason).toContain('payload does not match the schema of task "email"');
+    expect(unprocessableRows(path)).toHaveLength(1);
+  });
+
+  test("find() strips undeclared keys from the stored payload", async () => {
+    const path = databasePath();
+    const storage = create(path, tasks);
+
+    await storage.send({ id: "task-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "user@domain.com" } });
+    corruptTask(path, JSON.stringify({ id: "task-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "user@domain.com", injected: "corrupt" } }));
+
+    expect(await storage.find()).toEqual({ id: "task-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "user@domain.com" } });
+  });
+
+  test("list() returns a QueueStorageParseError when a pending row is corrupt", async () => {
+    const path = databasePath();
+    const storage = create(path, tasks);
+
+    await storage.send({ id: "task-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "user@domain.com" } });
+    corruptTask(path, JSON.stringify({ id: "task-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: {} }));
+
+    const result = await storage.list();
+
+    expect(result).toBeInstanceOf(QueueStorageParseError);
+    expect((result as QueueStorageParseError).id).toBe("task-id");
+  });
+
+  test("failed() returns a QueueStorageParseError when a dead-lettered row is corrupt", async () => {
+    const path = databasePath();
+    const storage = create(path, tasks);
+
+    const database = new DatabaseSync(path);
+    database.prepare("INSERT INTO failed_tasks(identifier, data, created_at, attempts, failed_at) VALUES (?, ?, ?, ?, ?)").run("bad-id", "{not json", 1, 3, 2);
+    database.close();
+
+    const result = await storage.failed();
+
+    expect(result).toBeInstanceOf(QueueStorageParseError);
+    expect((result as QueueStorageParseError).id).toBe("bad-id");
+  });
+
+  test("find() rolls back and rethrows when quarantining a corrupt row fails", async () => {
+    const path = databasePath();
+    const storage = create(path, tasks);
+
+    await storage.send({ id: "task-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "user@domain.com" } });
+    corruptTask(path, "{not json");
+
+    const database = new DatabaseSync(path);
+    database.exec("DROP TABLE unprocessable_tasks");
+    database.close();
+
+    await expect(storage.find()).rejects.toThrowError(/no such table/);
+    expect(rows(path).result).toHaveLength(1);
+  });
+
+  test("find() returns a QueueStorageParseError when the stored name is not a string", async () => {
+    const path = databasePath();
+    const storage = create(path, tasks);
+
+    await storage.send({ id: "task-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "user@domain.com" } });
+    corruptTask(path, JSON.stringify({ id: "task-id", payload: { to: "user@domain.com" } }));
+
+    const result = await storage.find();
+
+    expect(result).toBeInstanceOf(QueueStorageParseError);
+    expect((result as QueueStorageParseError).reason).toBe("stored data does not match any declared task");
   });
 });

@@ -39,3 +39,4 @@ export * from "./nullable";
 export * from "./optional";
 export * from "./array";
 export * from "./object";
+export * from "./parse";

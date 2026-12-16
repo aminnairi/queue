@@ -1,4 +1,4 @@
-import { define, jitter, QueueStorageRemoveError, QueueStorageRetryError, type Payload, type QueuedTask, type Task } from "@aminnairi/queue";
+import { define, jitter, payload as QueuePayload, QueueStorageParseError, QueueStorageRemoveError, QueueStorageRetryError, type Payload, type QueuedTask, type Task } from "@aminnairi/queue";
 
 interface StoredTask {
   identifier: string;
@@ -10,6 +10,7 @@ interface StoredTask {
   retried_at: number | null;
   eligible_at: number | null;
   failed_at?: number | null;
+  unprocessable_at?: number | null;
 }
 
 function requestToPromise<T>(request: IDBRequest<T>): Promise<T> {
@@ -47,14 +48,70 @@ async function getByIdentifier(
   return { key, record: record as StoredTask };
 }
 
-function toQueuedTask<T extends Task<string, Payload>>(record: StoredTask): QueuedTask<T> {
+function parseQueuedTask<T extends Task<string, Payload>>(
+  tasksByName: ReadonlyMap<string, T>,
+  record: StoredTask,
+): QueuedTask<T> | QueueStorageParseError {
+  const identifier = record.identifier;
+
+  if (typeof record.data !== "string") {
+    return new QueueStorageParseError(identifier, "stored data is not a string");
+  }
+
+  let parsed: unknown;
+
+  try {
+    parsed = JSON.parse(record.data);
+  } catch {
+    return new QueueStorageParseError(identifier, "stored data is not valid JSON");
+  }
+
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return new QueueStorageParseError(identifier, "stored data is not an object");
+  }
+
+  const data = parsed as Record<string, unknown>;
+  const name = data["name"];
+  const definition = typeof name === "string" ? tasksByName.get(name) : undefined;
+
+  if (definition === undefined) {
+    return new QueueStorageParseError(identifier, "stored data does not match any declared task");
+  }
+
+  const payload = QueuePayload.parse(definition.payload, data["payload"]);
+
+  if (payload === undefined) {
+    return new QueueStorageParseError(identifier, `payload does not match the schema of task "${definition.name}"`);
+  }
+
   return {
-    ...JSON.parse(record.data),
+    id: identifier,
     attempts: record.attempts,
     retriedAt: record.retried_at,
     failedAt: record.failed_at ?? null,
     eligibleAt: record.eligible_at,
-  };
+    name: definition.name,
+    payload,
+  } as QueuedTask<T>;
+}
+
+function parseQueuedTasks<T extends Task<string, Payload>>(
+  tasksByName: ReadonlyMap<string, T>,
+  records: Array<StoredTask>,
+): Array<QueuedTask<T>> | QueueStorageParseError {
+  const tasks: Array<QueuedTask<T>> = [];
+
+  for (const record of records) {
+    const parsed = parseQueuedTask(tasksByName, record);
+
+    if (parsed instanceof QueueStorageParseError) {
+      return parsed;
+    }
+
+    tasks.push(parsed);
+  }
+
+  return tasks;
 }
 
 async function openDatabase(name: string): Promise<IDBDatabase> {
@@ -63,7 +120,7 @@ async function openDatabase(name: string): Promise<IDBDatabase> {
   request.onupgradeneeded = () => {
     const database = request.result;
 
-    for (const storeName of ["tasks", "failed_tasks"]) {
+    for (const storeName of ["tasks", "failed_tasks", "unprocessable_tasks"]) {
       const store = database.createObjectStore(storeName, { autoIncrement: true });
       store.createIndex("identifier", "identifier", { unique: true });
     }
@@ -79,6 +136,7 @@ async function openDatabase(name: string): Promise<IDBDatabase> {
 }
 
 export const create = <Name extends string, T extends Task<Name, Payload>>(name: string, tasks: Array<T>) => {
+  const tasksByName = new Map<string, T>(tasks.map((task): [string, T] => [task.name, task]));
   const databasePromise = openDatabase(name);
 
   async function withDatabase<R>(run: (database: IDBDatabase) => Promise<R>): Promise<R> {
@@ -88,8 +146,9 @@ export const create = <Name extends string, T extends Task<Name, Payload>>(name:
   return define(tasks, {
     find: async () => {
       return withDatabase(async (database) => {
-        const transaction = database.transaction("tasks", "readwrite");
+        const transaction = database.transaction(["tasks", "unprocessable_tasks"], "readwrite");
         const store = transaction.objectStore("tasks");
+        const unprocessableStore = transaction.objectStore("unprocessable_tasks");
         const done = transactionDone(transaction);
         const now = Date.now();
         const keys = await requestToPromise(store.getAllKeys());
@@ -116,13 +175,19 @@ export const create = <Name extends string, T extends Task<Name, Payload>>(name:
         }
 
         await requestToPromise(store.put({ ...candidate.record, claimed_at: now }, candidate.key));
-        await done;
 
-        if (typeof candidate.record.data !== "string") {
-          return undefined;
+        const parsed = parseQueuedTask(tasksByName, candidate.record);
+
+        if (parsed instanceof QueueStorageParseError) {
+          await requestToPromise(unprocessableStore.add({ ...candidate.record, claimed_at: now, unprocessable_at: now }));
+          await requestToPromise(store.delete(candidate.key));
+          await done;
+          return parsed;
         }
 
-        return toQueuedTask(candidate.record);
+        await done;
+
+        return parsed;
       });
     },
     send: async (task) => {
@@ -217,7 +282,7 @@ export const create = <Name extends string, T extends Task<Name, Payload>>(name:
 
         await transactionDone(transaction);
 
-        return records
+        const sorted = records
           .map((record, order) => ({ record, order, effectiveAt: record.eligible_at ?? record.created_at }))
           .filter(({ record }) => record.claimed_at === null && record.processed_at === null)
           .sort(
@@ -226,7 +291,9 @@ export const create = <Name extends string, T extends Task<Name, Payload>>(name:
               a.record.attempts - b.record.attempts ||
               a.order - b.order,
           )
-          .map(({ record }) => toQueuedTask(record));
+          .map(({ record }) => record);
+
+        return parseQueuedTasks(tasksByName, sorted);
       });
     },
     failed: async () => {
@@ -237,10 +304,12 @@ export const create = <Name extends string, T extends Task<Name, Payload>>(name:
 
         await transactionDone(transaction);
 
-        return records
+        const sorted = records
           .map((record, order) => ({ record, order, failedAt: record.failed_at ?? 0 }))
           .sort((a, b) => a.failedAt - b.failedAt || a.order - b.order)
-          .map(({ record }) => toQueuedTask(record));
+          .map(({ record }) => record);
+
+        return parseQueuedTasks(tasksByName, sorted);
       });
     },
     retry: async (task) => {

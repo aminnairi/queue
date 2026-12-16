@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { describe, expect, test } from "vitest";
-import { payload, task, create as createQueue, QueueStorageRemoveError, QueueStorageRetryError, type QueuedTask } from "@aminnairi/queue";
+import { payload, task, create as createQueue, QueueStorageParseError, QueueStorageRemoveError, QueueStorageRetryError, type QueuedTask } from "@aminnairi/queue";
 
 const { object, string } = payload;
 import { create } from "./create";
@@ -92,10 +92,10 @@ describe("indexedDB storage", () => {
     await new Promise<void>((resolve) => (transaction.oncomplete = () => resolve()));
     database.close();
 
-    expect((await storage.find())?.id).toBe("r4");
-    expect((await storage.find())?.id).toBe("r2");
-    expect((await storage.find())?.id).toBe("r3");
-    expect((await storage.find())?.id).toBe("r1");
+    expect(((await storage.find()) as QueuedTask<Tasks> | undefined)?.id).toBe("r4");
+    expect(((await storage.find()) as QueuedTask<Tasks> | undefined)?.id).toBe("r2");
+    expect(((await storage.find()) as QueuedTask<Tasks> | undefined)?.id).toBe("r3");
+    expect(((await storage.find()) as QueuedTask<Tasks> | undefined)?.id).toBe("r1");
     expect(await storage.find()).toBeUndefined();
   });
 
@@ -130,7 +130,7 @@ describe("indexedDB storage", () => {
 
     await queue.send("email", { to: "user@domain.com" });
 
-    const listed = await queue.list();
+    const listed = (await queue.list()) as Array<QueuedTask<Tasks>>;
     expect(listed).toHaveLength(1);
     expect(listed[0]?.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   });
@@ -144,7 +144,7 @@ describe("indexedDB storage", () => {
     const found = await storage.find();
     await storage.retried(found as QueuedTask<Tasks>, 3, 1000, 1000);
 
-    const listed = await storage.list();
+    const listed = (await storage.list()) as Array<QueuedTask<Tasks>>;
     expect(listed).toHaveLength(1);
     expect(listed[0]?.eligibleAt).toBeGreaterThanOrEqual((listed[0]?.retriedAt ?? 0) + 1000);
     expect(listed[0]?.eligibleAt).toBeLessThanOrEqual((listed[0]?.retriedAt ?? 0) + 2000);
@@ -175,7 +175,7 @@ describe("indexedDB storage", () => {
 
     expect(await storage.find()).toBeUndefined();
 
-    const failed = await storage.failed();
+    const failed = (await storage.failed()) as Array<QueuedTask<Tasks>>;
     expect(failed).toHaveLength(1);
     expect(failed[0]?.id).toBe("task-id");
     expect(failed[0]?.attempts).toBe(2);
@@ -196,7 +196,7 @@ describe("indexedDB storage", () => {
     const found = await storage.find();
     await storage.retried(found as QueuedTask<Tasks>, 1, 0, 0);
 
-    const failed = await storage.failed();
+    const failed = (await storage.failed()) as Array<QueuedTask<Tasks>>;
     await storage.retry(failed[0]!);
 
     expect(await storage.failed()).toEqual([]);
@@ -208,7 +208,7 @@ describe("indexedDB storage", () => {
     await storage.send(queued("second-task-id", "user@domain.com"));
     const foundToFail = await storage.find();
     await storage.retried(foundToFail as QueuedTask<Tasks>, 1, 0, 0);
-    await storage.remove((await storage.failed())[0]!);
+    await storage.remove(((await storage.failed()) as Array<QueuedTask<Tasks>>)[0]!);
 
     expect(await storage.failed()).toEqual([]);
   });
@@ -221,7 +221,7 @@ describe("indexedDB storage", () => {
     await storage.retried(found as QueuedTask<Tasks>, 1, 0, 0);
     await storage.send(queued("task-id", "user@domain.com"));
 
-    const result = await storage.retry((await storage.failed())[0]!);
+    const result = await storage.retry(((await storage.failed()) as Array<QueuedTask<Tasks>>)[0]!);
 
     expect(result).toBeInstanceOf(QueueStorageRetryError);
     expect((await storage.failed())).toHaveLength(1);
@@ -271,7 +271,7 @@ describe("indexedDB storage", () => {
     await new Promise<void>((resolve) => (transaction.oncomplete = () => resolve()));
     database.close();
 
-    expect((await storage.list()).map((task) => task.id)).toEqual(["r4", "r2", "r3", "r1"]);
+    expect(((await storage.list()) as Array<QueuedTask<Tasks>>).map((task) => task.id)).toEqual(["r4", "r2", "r3", "r1"]);
   });
 
   test("failed() sorts by failed_at, treating null as oldest, then insertion order", async () => {
@@ -300,7 +300,7 @@ describe("indexedDB storage", () => {
     await new Promise<void>((resolve) => (transaction.oncomplete = () => resolve()));
     database.close();
 
-    const failed = await storage.failed();
+    const failed = (await storage.failed()) as Array<QueuedTask<Tasks>>;
 
     expect(failed.map((task) => task.id)).toEqual(["f2", "f1", "f3"]);
     expect(failed[0]?.retriedAt).toBeNull();
@@ -314,21 +314,122 @@ describe("indexedDB storage", () => {
     await expect(storage.retry(queued("missing-id", "user@domain.com"))).resolves.toBeUndefined();
   });
 
-  test("find() claims a corrupt record whose data is not a string and returns undefined", async () => {
-    const name = databaseName();
-    const storage = create(name, tasks);
-
-    await storage.send(queued("task-id", "user@domain.com"));
-
+  async function corruptData(name: string, data: unknown) {
     const database = await openRaw(name);
     const transaction = database.transaction("tasks", "readwrite");
     const store = transaction.objectStore("tasks");
     const key = (await requestToPromise(store.getAllKeys()))[0]!;
     const record = (await requestToPromise(store.get(key))) as Record<string, unknown>;
-    await requestToPromise(store.put({ ...record, data: null }, key));
+    await requestToPromise(store.put({ ...record, data }, key));
     await new Promise<void>((resolve) => (transaction.oncomplete = () => resolve()));
     database.close();
+  }
 
+  test("find() quarantines a corrupt record whose data is not a string and returns a QueueStorageParseError", async () => {
+    const name = databaseName();
+    const storage = create(name, tasks);
+
+    await storage.send(queued("task-id", "user@domain.com"));
+    await corruptData(name, null);
+
+    const result = await storage.find();
+
+    expect(result).toBeInstanceOf(QueueStorageParseError);
+    expect((result as QueueStorageParseError).id).toBe("task-id");
+    expect((result as QueueStorageParseError).reason).toBe("stored data is not a string");
+    expect(await allRecords(name, "tasks")).toHaveLength(0);
+    expect(await allRecords(name, "unprocessable_tasks")).toHaveLength(1);
     expect(await storage.find()).toBeUndefined();
   });
+
+  test("find() quarantines invalid JSON and returns a QueueStorageParseError", async () => {
+    const name = databaseName();
+    const storage = create(name, tasks);
+
+    await storage.send(queued("task-id", "user@domain.com"));
+    await corruptData(name, "{not json");
+
+    const result = await storage.find();
+
+    expect(result).toBeInstanceOf(QueueStorageParseError);
+    expect((result as QueueStorageParseError).reason).toBe("stored data is not valid JSON");
+    expect(await allRecords(name, "unprocessable_tasks")).toHaveLength(1);
+  });
+
+  test("find() quarantines non-object data and returns a QueueStorageParseError", async () => {
+    const name = databaseName();
+    const storage = create(name, tasks);
+
+    await storage.send(queued("task-id", "user@domain.com"));
+    await corruptData(name, "[1,2]");
+
+    const result = await storage.find();
+
+    expect(result).toBeInstanceOf(QueueStorageParseError);
+    expect((result as QueueStorageParseError).reason).toBe("stored data is not an object");
+  });
+
+  test("find() quarantines data whose name matches no declared task", async () => {
+    const name = databaseName();
+    const storage = create(name, tasks);
+
+    await storage.send(queued("task-id", "user@domain.com"));
+    await corruptData(name, JSON.stringify({ ...queued("task-id", "user@domain.com"), name: "unknown" }));
+
+    const result = await storage.find();
+
+    expect(result).toBeInstanceOf(QueueStorageParseError);
+    expect((result as QueueStorageParseError).reason).toBe("stored data does not match any declared task");
+  });
+
+  test("find() quarantines a payload that does not match the schema", async () => {
+    const name = databaseName();
+    const storage = create(name, tasks);
+
+    await storage.send(queued("task-id", "user@domain.com"));
+    await corruptData(name, JSON.stringify({ ...queued("task-id", "user@domain.com"), payload: { to: 42 } }));
+
+    const result = await storage.find();
+
+    expect(result).toBeInstanceOf(QueueStorageParseError);
+    expect((result as QueueStorageParseError).reason).toContain('payload does not match the schema of task "email"');
+    expect(await allRecords(name, "unprocessable_tasks")).toHaveLength(1);
+  });
+
+  test("find() strips undeclared keys from the stored payload", async () => {
+    const name = databaseName();
+    const storage = create(name, tasks);
+
+    await storage.send(queued("task-id", "user@domain.com"));
+    await corruptData(name, JSON.stringify({ ...queued("task-id", "user@domain.com"), payload: { to: "user@domain.com", injected: "corrupt" } }));
+
+    expect(await storage.find()).toEqual(queued("task-id", "user@domain.com"));
+  });
+
+  test("list() returns a QueueStorageParseError when a pending record is corrupt", async () => {
+    const name = databaseName();
+    const storage = create(name, tasks);
+
+    await storage.send(queued("task-id", "user@domain.com"));
+    await corruptData(name, JSON.stringify({ ...queued("task-id", "user@domain.com"), payload: {} }));
+
+    const result = await storage.list();
+
+    expect(result).toBeInstanceOf(QueueStorageParseError);
+    expect((result as QueueStorageParseError).id).toBe("task-id");
+  });
+
+  test("find() returns a QueueStorageParseError when the stored name is not a string", async () => {
+    const name = databaseName();
+    const storage = create(name, tasks);
+
+    await storage.send(queued("task-id", "user@domain.com"));
+    await corruptData(name, JSON.stringify({ ...queued("task-id", "user@domain.com"), name: 42 }));
+
+    const result = await storage.find();
+
+    expect(result).toBeInstanceOf(QueueStorageParseError);
+    expect((result as QueueStorageParseError).reason).toBe("stored data does not match any declared task");
+  });
+
 });

@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 import { number, object, string } from "../payload";
-import { QueueStorageFindError, QueueStorageRemoveError, QueueStorageRetryError, type QueuedTask, type QueueStorage } from "../storage";
+import { QueueStorageFindError, QueueStorageParseError, QueueStorageRemoveError, QueueStorageRetryError, type QueuedTask, type QueueStorage } from "../storage";
 import { TaskHandleError, create, type TaskHandlers } from "./create";
 import { task } from "./task";
 
@@ -18,7 +18,7 @@ const tasks = [
 type Tasks = typeof tasks[number];
 type AnyQueuedTask = QueuedTask<Tasks>;
 
-function stubStorage(findResults: Array<AnyQueuedTask | QueueStorageFindError | undefined>) {
+function stubStorage(findResults: Array<AnyQueuedTask | QueueStorageFindError | QueueStorageParseError | undefined>) {
   const storage: QueueStorage<Tasks> = {
     find: vi.fn(async () => findResults.shift()),
     send: vi.fn(async () => undefined),
@@ -102,6 +102,20 @@ describe("create()", () => {
 
     expect(first.value).toBe(error);
     expect(second.value).toBeUndefined();
+  });
+
+  test("yields parse errors and keeps polling", async () => {
+    const error = new QueueStorageParseError("corrupt-id", "payload does not match schema");
+    const storage = stubStorage([error]);
+    const queue = create({ tasks, storage, intervalMilliseconds: 0 });
+
+    const handler = queue.handle({ email: async () => {}, invoice: async () => {} });
+    const first = await handler.next();
+    await handler.return(undefined);
+
+    expect(first.value).toBe(error);
+    expect(storage.processed).not.toHaveBeenCalled();
+    expect(storage.retried).not.toHaveBeenCalled();
   });
 
   test("yields a TaskHandleError returned by the handler and retries the task via storage", async () => {
@@ -288,6 +302,49 @@ describe("failed task management", () => {
 
     await expect(queue.remove({ id: "missing-id" })).resolves.toBeUndefined();
     expect(storage.remove).not.toHaveBeenCalled();
+  });
+});
+
+describe("parse errors from failed()", () => {
+  test("retry({id}) returns the parse error instead of throwing", async () => {
+    const failure = new QueueStorageParseError("corrupt-id", "payload does not match schema");
+    const storage = stubStorage([]);
+    storage.failed = vi.fn(async () => failure);
+    const queue = create({ tasks, storage, intervalMilliseconds: 0 });
+
+    await expect(queue.retry({ id: "x" })).resolves.toBe(failure);
+    expect(storage.retry).not.toHaveBeenCalled();
+  });
+
+  test("retryAll() returns the parse error instead of throwing", async () => {
+    const failure = new QueueStorageParseError("corrupt-id", "payload does not match schema");
+    const storage = stubStorage([]);
+    storage.failed = vi.fn(async () => failure);
+    const queue = create({ tasks, storage, intervalMilliseconds: 0 });
+
+    await expect(queue.retryAll()).resolves.toBe(failure);
+    expect(storage.retry).not.toHaveBeenCalled();
+  });
+
+  test("remove({id}) returns the parse error instead of throwing", async () => {
+    const failure = new QueueStorageParseError("corrupt-id", "payload does not match schema");
+    const storage = stubStorage([]);
+    storage.failed = vi.fn(async () => failure);
+    const queue = create({ tasks, storage, intervalMilliseconds: 0 });
+
+    await expect(queue.remove({ id: "x" })).resolves.toBe(failure);
+    expect(storage.remove).not.toHaveBeenCalled();
+  });
+
+  test("failed() and list() surface storage parse errors as values", async () => {
+    const failure = new QueueStorageParseError("corrupt-id", "payload does not match schema");
+    const storage = stubStorage([]);
+    storage.failed = vi.fn(async () => failure);
+    storage.list = vi.fn(async () => failure);
+    const queue = create({ tasks, storage, intervalMilliseconds: 0 });
+
+    await expect(queue.failed()).resolves.toBe(failure);
+    await expect(queue.list()).resolves.toBe(failure);
   });
 });
 

@@ -9,6 +9,19 @@ export class QueueStorageFindError extends Error {
   }
 }
 
+/**
+ * A stored task could not be parsed against its declared schema (e.g. it
+ * was corrupted by an external system). Carries the raw task `id` and a
+ * `reason`; `find` quarantines such tasks instead of delivering them.
+ */
+export class QueueStorageParseError extends Error {
+  public override readonly name = "QueueStorageParseError";
+
+  public constructor(public readonly id: string, public readonly reason: string) {
+    super();
+  }
+}
+
 export class QueueStorageRetryError extends Error {
   public override readonly name = "QueueStorageRetryError";
 
@@ -45,7 +58,7 @@ export interface QueuedTask<T extends Task<string, Payload>> {
 
 export interface QueueStorage<T extends Task<string, Payload>> {
   send(task: QueuedTask<T>): Promise<void | QueueStorageSendError>
-  find(): Promise<QueuedTask<T> | QueueStorageFindError | undefined>
+  find(): Promise<QueuedTask<T> | QueueStorageFindError | QueueStorageParseError | undefined>
   /**
    * Mark a task previously returned by `find` as processed, e.g. by
    * deleting it or by recording when it was successfully handled.
@@ -62,11 +75,11 @@ export interface QueueStorage<T extends Task<string, Payload>> {
    * List every task parked in the dead-letter storage, oldest failure
    * first.
    */
-  failed(): Promise<Array<QueuedTask<T>>>
+  failed(): Promise<Array<QueuedTask<T>> | QueueStorageParseError>
   /**
    * List every pending task, in the order `find` would claim them.
    */
-  list(): Promise<Array<QueuedTask<T>>>
+  list(): Promise<Array<QueuedTask<T>> | QueueStorageParseError>
   /**
    * Requeue a dead-lettered task with a fresh attempt count.
    */

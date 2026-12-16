@@ -5,6 +5,7 @@ import {
   FlakyQueueStorage,
   MemoryQueueStorage,
   QueueStorageFindError,
+  QueueStorageParseError,
   QueueStorageRemoveError,
   QueueStorageRetryError,
   QueueStorageSendError,
@@ -32,6 +33,15 @@ type AnyQueuedTask = QueuedTask<Tasks>;
 const emailTask: AnyQueuedTask = { id: "email-task-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "user@domain.com" } };
 
 describe("storage errors", () => {
+  test("QueueStorageParseError carries the id and the reason", () => {
+    const error = new QueueStorageParseError("corrupt-id", "payload does not match schema");
+
+    expect(error).toBeInstanceOf(Error);
+    expect(error.name).toBe("QueueStorageParseError");
+    expect(error.id).toBe("corrupt-id");
+    expect(error.reason).toBe("payload does not match schema");
+  });
+
   test("QueueStorageFindError carries the task and the reason", () => {
     const error = new QueueStorageFindError(emailTask, "not available");
 

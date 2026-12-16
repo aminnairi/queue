@@ -89,11 +89,12 @@ Payloads are **type-level only** — they shape what `send` accepts and handlers
 
 ## 🗄️ Storage backends
 
-| Backend                                    | Factory                             | Notes                                                                 |
-| ------------------------------------------ | ----------------------------------- | --------------------------------------------------------------------- |
-| In-memory (default)                        | `Queue.storage.memory(tasks)`       | Used when no `storage` is given; also `Queue.storage.flaky(tasks)` for testing (random `find` failures) |
-| SQLite — `@aminnairi/queue-sqlite`         | `SQLite.create(path, tasks)`        | Persistent JSON rows; `":memory:"` for tests/demos (Node.js only)     |
-| IndexedDB — `@aminnairi/queue-indexeddb`   | `IndexedDB.create(name, tasks)`     | Browser & Web Workers; atomic claims across tabs/workers             |
+| Backend                              | Notes                          |
+| ------------------------------------ | ------------------------------ |
+| Memory (default)                     | In-memory                        |
+| Flaky                                | For tests; `find()` fails at random |
+| [SQLite](./packages/sqlite)          | Persistent; Node.js only       |
+| [IndexedDB](./packages/indexeddb)    | Browser & Web Workers          |
 
 ```ts
 import * as Queue from "@aminnairi/queue";
@@ -103,7 +104,7 @@ const storage = SQLite.create("./queue.sqlite", tasks); // survives restarts
 const queue = Queue.create({ storage, tasks });
 ```
 
-### Writing your own backend
+### 🛠️ Writing your own backend
 
 Implement `QueueStorage<T>` — every method is async, and errors are **returned as values**, never thrown:
 

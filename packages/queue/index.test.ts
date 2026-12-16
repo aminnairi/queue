@@ -28,7 +28,7 @@ describe("public API", () => {
           }),
         }),
       ],
-      interval: 0,
+      intervalMilliseconds: 0,
     });
 
     await queue.send("user-registered", { email: "user@domain.com" });

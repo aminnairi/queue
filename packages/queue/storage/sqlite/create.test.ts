@@ -156,7 +156,7 @@ describe("sqlite storage", () => {
 
   test("queue.handle records processed_at after a successful handler", async () => {
     const path = databasePath();
-    const queue = createQueue({ storage: create(path, tasks), tasks, interval: 0 });
+    const queue = createQueue({ storage: create(path, tasks), tasks, intervalMilliseconds: 0 });
 
     await queue.send("email", { to: "user@domain.com" });
 

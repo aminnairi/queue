@@ -48,7 +48,6 @@
   },
   "devDependencies": {
     "@vitest/coverage-v8": "^4.1.12",
-    "fake-indexeddb": "^6.2.9",
     "oxlint": "^1.98.0",
     "rolldown": "^1.5.0",
     "typescript": "^7.0.2",

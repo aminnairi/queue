@@ -1,4 +1,5 @@
 import * as Queue from "@aminnairi/queue";
+import * as SQLite from "@aminnairi/queue-sqlite";
 import { randomUUID } from "node:crypto";
 
 // 1. Define a tasks
@@ -23,7 +24,7 @@ const tasks = [
 ];
 
 // 2. Define the storage
-const storage = Queue.storage.sqlite.create(":memory:", tasks);
+const storage = SQLite.create(":memory:", tasks);
 
 // 3. Define the queue
 const queue = Queue.create({

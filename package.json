@@ -1,8 +1,11 @@
 {
   "workspaces": [
     "packages/queue",
+    "packages/sqlite",
+    "packages/indexeddb",
     "examples/simple",
     "examples/sqlite",
-    "examples/worker"
+    "examples/worker",
+    "examples/web-worker"
   ]
 }

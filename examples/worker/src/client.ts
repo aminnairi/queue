@@ -1,8 +1,9 @@
 import * as Queue from "@aminnairi/queue";
+import * as SQLite from "@aminnairi/queue-sqlite";
 import { tasks } from "./tasks";
 
 // 1. Define the storage shared with the worker
-const storage = Queue.storage.sqlite.create("./queue.sqlite", tasks);
+const storage = SQLite.create("./queue.sqlite", tasks);
 
 // 2. Define the queue (the client never handles tasks, it only sends them)
 const queue = Queue.create({

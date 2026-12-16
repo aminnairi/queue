@@ -1,9 +1,10 @@
 import * as Queue from "@aminnairi/queue";
+import * as SQLite from "@aminnairi/queue-sqlite";
 import { Table } from "console-table-printer";
 import { corrupt } from "exhaustive";
 import { tasks } from "./tasks";
 
-const storage = Queue.storage.sqlite.create("./queue.sqlite", tasks);
+const storage = SQLite.create("./queue.sqlite", tasks);
 
 const queue = Queue.create({
   storage,

@@ -8,8 +8,6 @@ describe("public API", () => {
     expect(Queue.payload.object).toBeTypeOf("function");
     expect(Queue.storage.memory).toBeTypeOf("function");
     expect(Queue.storage.flaky).toBeTypeOf("function");
-    expect(Queue.storage.sqlite.create).toBeTypeOf("function");
-    expect(Queue.storage.indexedDB.create).toBeTypeOf("function");
     expect(Queue.storage.MemoryQueueStorage).toBeTypeOf("function");
     expect(Queue.storage.FlakyQueueStorage).toBeTypeOf("function");
     expect(Queue.storage.QueueStorageFindError).toBeTypeOf("function");

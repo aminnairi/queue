@@ -143,20 +143,28 @@ const queue = Queue.create({
 ### Retries and dead-lettering (`attempts`)
 
 When a handler fails — by returning a `TaskHandleError` or by throwing —
-the task is not lost. Its `attempts` counter is incremented, `retriedAt`
-is stamped, and it becomes pending again **behind** the tasks already
-waiting, so one failing task never blocks the queue. Once its attempts
-reach the configured threshold, it stops being retried and is parked in
-the dead-letter storage instead (the `failed_tasks` table for SQLite).
+`handle` retries it **in place**: the task stays claimed while the
+handler runs again after an exponentially growing delay. Only once all
+its attempts are exhausted is it parked in the dead-letter storage
+instead (the `failed_tasks` table for SQLite), with its `attempts`
+counter at the threshold and `failedAt` stamped. Intermediate failures
+are not yielded; `handle` yields only the final outcome (success, or
+the last error once dead-lettered).
 
-The threshold is the `attempts` option of `Queue.create(...)`. It
-defaults to `3` — meaning a task's handler runs at most 3 times before
-the task is dead-lettered:
+Both sides of this are configured on `Queue.create(...)`:
+
+- `attempts` — the total number of times the handler runs before the
+  task is dead-lettered. Defaults to `3`.
+- `backoffMilliseconds` — the base retry delay, in milliseconds. The
+  wait before each retry doubles: the first retry waits
+  `backoffMilliseconds`, the second twice that, and so on. Defaults
+  to `1000`.
 
 ```ts
 const queue = Queue.create({
   tasks,
   attempts: 5, // dead-letter a task after 5 failed attempts
+  backoffMilliseconds: 1000, // retry waits: 1s, 2s, 4s, 8s between runs
 });
 ```
 
@@ -238,12 +246,10 @@ interface QueueStorage<T extends Task<string, Payload>> {
   functions (there is intentionally no bulk-remove). `queue.retryAll()`
   likewise returns `void`, or the first `QueueStorageRetryError`
   encountered (stopping there).
-- `retried` is called when a handler fails (returns a `TaskHandleError`
-  or throws): the task's `attempts` is incremented, `retriedAt` is
-  stamped, and the task becomes pending again **behind** the other
-  waiting tasks. Once its attempts reach `attempts` (the
-  `attempts` option of `Queue.create(...)`, default `3`), it is parked in the
-  dead-letter storage instead — the `failed_tasks` table for SQLite.
+- `retried` is called by `handle` only once a task has exhausted its
+  `attempts` (see above): this parks it in the dead-letter storage —
+  the `failed_tasks` table for SQLite — with its final `attempts` count
+  and `failedAt` stamped.
 
 Errors are **returned as values**, not thrown — always check for
 `instanceof Error` after `send`, and inside the `handle` loop.
@@ -388,7 +394,7 @@ See [`LICENSE`](./LICENSE).
 
 Please be aware of the behaviour of the current implementation:
 
-- **Retries are FIFO, with no backoff.** A failed task is requeued
-  behind the tasks already waiting (ordered by `retriedAt`), so on an
-  otherwise idle queue it is retried immediately. There is no delay or
-  exponential backoff.
+- **Retries block the worker slot.** While `handle` backs off between
+  attempts, that task stays claimed and this worker does not pick up
+  other tasks — other worker processes using the same storage are
+  unaffected.

@@ -6,7 +6,7 @@
   "version": "0.1.0",
   "license": "MIT",
   "author": "Amin NAIRI",
-  "homepage": "https://github.com/aminnairi/queue#readme",
+  "homepage": "https://github.com/aminnairi/queue/blob/main/packages/queue/README.md",
   "bugs": {
     "url": "https://github.com/aminnairi/queue/issues"
   },
@@ -38,7 +38,7 @@
     "node": ">=22.24.0"
   },
   "scripts": {
-    "prepack": "cp ../../README.md README.md && npm run build",
+    "prepack": "npm run build",
     "lint": "oxlint .",
     "prebuild": "npm run lint",
     "typecheck": "tsc --noEmit -p tsconfig.json",

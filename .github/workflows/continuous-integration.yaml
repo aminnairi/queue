@@ -44,11 +44,11 @@ jobs:
       - name: Build sqlite example
         run: npm run build -w @aminnairi/queue-examples-sqlite
 
-      - name: Build worker example
-        run: npm run build -w @aminnairi/queue-examples-worker
+      - name: Build worker example (SQLite)
+        run: npm run build -w @aminnairi/queue-examples-worker-sqlite
 
-      - name: Build web worker example
-        run: npm run build -w @aminnairi/queue-examples-web-worker
+      - name: Build worker example (Web)
+        run: npm run build -w @aminnairi/queue-examples-worker-web
 
       - name: Test @aminnairi/queue
         run: npm test -w @aminnairi/queue

@@ -2,7 +2,7 @@
   "$schema": "https://www.schemastore.org/package.json",
   "type": "module",
   "private": true,
-  "name": "@aminnairi/queue-examples-worker",
+  "name": "@aminnairi/queue-examples-worker-sqlite",
   "scripts": {
     "dev": "rolldown -cw",
     "lint": "oxlint .",

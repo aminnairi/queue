@@ -5,7 +5,7 @@
     "packages/indexeddb",
     "examples/simple",
     "examples/sqlite",
-    "examples/worker",
-    "examples/web-worker"
+    "examples/worker/sqlite",
+    "examples/worker/web"
   ]
 }

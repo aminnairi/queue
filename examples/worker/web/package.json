@@ -2,7 +2,7 @@
   "$schema": "https://www.schemastore.org/package.json",
   "type": "module",
   "private": true,
-  "name": "@aminnairi/queue-examples-web-worker",
+  "name": "@aminnairi/queue-examples-worker-web",
   "scripts": {
     "dev": "vite",
     "lint": "oxlint .",

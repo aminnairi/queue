@@ -136,7 +136,7 @@ To type a custom backend against a task list, wrap it with `Queue.storage.define
 
 A queue is usually split across processes: a **worker** runs `queue.handle(...)` forever, while **clients** (another process, a page, a cron job…) only call `queue.send(...)`. Both sides are built from the *same* task declarations and point at the *same* storage — so what a client may send is exactly what the worker's handlers receive. Start the worker first; clients can come and go freely.
 
-Runnable versions: [`examples/worker`](./examples/worker) (Node, SQLite file shared by two processes) and [`examples/web-worker`](./examples/web-worker) (browser page + Web Worker, shared IndexedDB).
+Runnable versions: [`examples/worker/sqlite`](./examples/worker/sqlite) (Node, SQLite file shared by two processes) and [`examples/worker/web`](./examples/worker/web) (browser page + Web Worker, shared IndexedDB).
 
 The Node worker example's entry point doubles as a small CLI for piloting the queue:
 
@@ -153,8 +153,8 @@ The Node worker example's entry point doubles as a small CLI for piloting the qu
 | ------------------------------------------------ | ---------------------------------------------------------- |
 | [`examples/simple`](./examples/simple)           | Single process, in-memory storage                          |
 | [`examples/sqlite`](./examples/sqlite)           | Single process, persistent SQLite storage                  |
-| [`examples/worker`](./examples/worker)           | Worker + client processes over a shared SQLite file        |
-| [`examples/web-worker`](./examples/web-worker)   | Browser page + Web Worker over shared IndexedDB            |
+| [`examples/worker/sqlite`](./examples/worker/sqlite) | Worker + client processes over a shared SQLite file                |
+| [`examples/worker/web`](./examples/worker/web)       | Browser page + Web Worker over shared IndexedDB            |
 
 ## 📄 License
 

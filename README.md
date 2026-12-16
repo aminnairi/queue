@@ -92,8 +92,8 @@ Payloads are **type-level only** — they shape what `send` accepts and handlers
 | Backend                              | Notes                          |
 | ------------------------------------ | ------------------------------ |
 | Memory (default)                     | In-memory                        |
-| Flaky                                | For tests; `find()` fails at random |
-| [SQLite](./packages/sqlite)          | Persistent; Node.js only       |
+| Flaky                                | Randomly fails from time to time (test only) |
+| [SQLite](./packages/sqlite)          | Node's native `node:sqlite` library |
 | [IndexedDB](./packages/indexeddb)    | Browser & Web Workers          |
 
 ```ts

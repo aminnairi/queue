@@ -65,7 +65,7 @@ describe("create()", () => {
       { id: "invoice-task-id", attempts: 0, retriedAt: null, failedAt: null, name: "invoice", payload: { id: "1", amount: 42 } },
       { id: "email-task-id", attempts: 0, retriedAt: null, failedAt: null, name: "email", payload: { to: "user@domain.com" } },
     ]);
-    const queue = create({ tasks, storage, interval: 0 });
+    const queue = create({ tasks, storage, intervalMilliseconds: 0 });
 
     const handled: Array<unknown> = [];
     const handler = queue.handle({
@@ -88,7 +88,7 @@ describe("create()", () => {
     const failedTask: AnyQueuedTask = { id: "email-task-id", attempts: 0, retriedAt: null, failedAt: null, name: "email", payload: { to: "user@domain.com" } };
     const error = new QueueStorageFindError(failedTask, "storage unavailable");
     const storage = stubStorage([error, failedTask]);
-    const queue = create({ tasks, storage, interval: 0 });
+    const queue = create({ tasks, storage, intervalMilliseconds: 0 });
 
     const handlers: TaskHandlers<Tasks> = {
       email: async () => {},
@@ -104,50 +104,95 @@ describe("create()", () => {
     expect(second.value).toBeUndefined();
   });
 
-  test("yields TaskHandleError returned by a handler without marking the task processed", async () => {
+  test("retries a TaskHandleError returned by the handler in place, then processes the task on success", async () => {
     const storage = stubStorage([
       { id: "email-task-id", attempts: 0, retriedAt: null, failedAt: null, name: "email", payload: { to: "user@domain.com" } },
-      { id: "email-task-id", attempts: 0, retriedAt: null, failedAt: null, name: "email", payload: { to: "user@domain.com" } },
     ]);
-    const queue = create({ tasks, storage, interval: 0 });
+    const queue = create({ tasks, storage, intervalMilliseconds: 0, backoffMilliseconds: 0 });
     const failure = new TaskHandleError("could not send");
 
-    let attempts = 0;
+    let calls = 0;
     const handler = queue.handle({
-      email: async () => (attempts++ === 0 ? failure : undefined),
+      email: async () => (calls++ === 0 ? failure : undefined),
       invoice: async () => {},
     });
 
     const step = await handler.next();
-    await handler.next();
     await handler.return(undefined);
 
-    expect(step.value).toBe(failure);
-    // The failed attempt is retried; only the second (successful) one is processed.
-    expect(storage.retried).toHaveBeenCalledTimes(1);
+    expect(step.value).toBeUndefined();
+    expect(calls).toBe(2);
+    expect(storage.retried).not.toHaveBeenCalled();
     expect(storage.processed).toHaveBeenCalledTimes(1);
   });
 
-  test("forwards the attempts option from create() to storage.retried()", async () => {
+  test("parks the task in the DLQ via storage.retried once attempts are exhausted, yielding the last error", async () => {
     const emailTask = { id: "email-task-id", attempts: 0, retriedAt: null, failedAt: null, name: "email", payload: { to: "user@domain.com" } } as const;
     const storage = stubStorage([emailTask]);
-    const queue = create({ tasks, storage, interval: 0, attempts: 5 });
+    const queue = create({ tasks, storage, intervalMilliseconds: 0, attempts: 5, backoffMilliseconds: 0 });
 
+    let calls = 0;
     const handler = queue.handle({
-      email: async () => new TaskHandleError("could not send"),
+      email: async () => {
+        calls += 1;
+        return new TaskHandleError("could not send");
+      },
       invoice: async () => {},
     });
 
-    await handler.next();
+    const step = await handler.next();
     await handler.return(undefined);
 
-    expect(storage.retried).toHaveBeenCalledWith(emailTask, 5);
+    expect((step.value as TaskHandleError).message).toBe("could not send");
+    expect(calls).toBe(5);
+    expect(storage.retried).toHaveBeenCalledTimes(1);
+    expect(storage.retried).toHaveBeenCalledWith({ ...emailTask, attempts: 4 }, 5);
+    expect(storage.processed).not.toHaveBeenCalled();
   });
 
-  test("yields handler exceptions as TaskHandleError instead of throwing, and retries the task", async () => {
+  test("waits backoffMilliseconds with exponential growth between in-handler retries", async () => {
+    vi.useFakeTimers();
+
+    try {
+      const storage = stubStorage([
+        { id: "email-task-id", attempts: 0, retriedAt: null, failedAt: null, name: "email", payload: { to: "user@domain.com" } },
+      ]);
+      const queue = create({ tasks, storage, intervalMilliseconds: 0, backoffMilliseconds: 1000 });
+
+      let calls = 0;
+      const handler = queue.handle({
+        email: async () => (calls++ < 2 ? new TaskHandleError("could not send") : undefined),
+        invoice: async () => {},
+      });
+
+      const pending = handler.next();
+
+      await vi.advanceTimersByTimeAsync(999);
+      expect(calls).toBe(1);
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(calls).toBe(2);
+
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(calls).toBe(2);
+
+      await vi.advanceTimersByTimeAsync(1);
+
+      const step = await pending;
+      await handler.return(undefined);
+
+      expect(calls).toBe(3);
+      expect(step.value).toBeUndefined();
+      expect(storage.processed).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("yields handler exceptions as TaskHandleError instead of throwing, and dead-letters after attempts", async () => {
     const emailTask = { id: "email-task-id", attempts: 0, retriedAt: null, failedAt: null, name: "email", payload: { to: "user@domain.com" } } as const;
-    const storage = stubStorage([emailTask, emailTask, emailTask, emailTask]);
-    const queue = create({ tasks, storage, interval: 0 });
+    const storage = stubStorage([emailTask]);
+    const queue = create({ tasks, storage, intervalMilliseconds: 0, backoffMilliseconds: 0 });
     const thrown = new TaskHandleError("already a handle error");
 
     const failures: Array<unknown> = [new Error("smtp down"), thrown, "plain string failure"];
@@ -155,27 +200,18 @@ describe("create()", () => {
 
     const handler = queue.handle({
       email: async () => {
-        if (attempts < failures.length) {
-          throw failures[attempts++];
-        }
+        throw failures[attempts++];
       },
       invoice: async () => {},
     });
 
-    const first = await handler.next();
-    const second = await handler.next();
-    const third = await handler.next();
-    const fourth = await handler.next();
+    const step = await handler.next();
     await handler.return(undefined);
 
-    expect(first.value).toBeInstanceOf(TaskHandleError);
-    expect((first.value as TaskHandleError).message).toBe("smtp down");
-    expect(second.value).toBe(thrown);
-    expect(third.value).toBeInstanceOf(TaskHandleError);
-    expect((third.value as TaskHandleError).message).toBe("plain string failure");
-    expect(fourth.value).toBeUndefined();
-    expect(storage.retried).toHaveBeenCalledTimes(3);
-    expect(storage.processed).toHaveBeenCalledTimes(1);
+    expect(step.value).toBeInstanceOf(TaskHandleError);
+    expect((step.value as TaskHandleError).message).toBe("plain string failure");
+    expect(storage.retried).toHaveBeenCalledTimes(1);
+    expect(storage.processed).not.toHaveBeenCalled();
   });
 
 });
@@ -187,7 +223,7 @@ describe("failed task management", () => {
   test("failed() lists the dead-lettered tasks from storage", async () => {
     const storage = stubStorage([]);
     storage.failed = vi.fn(async () => [failedTask, otherFailedTask]);
-    const queue = create({ tasks, storage, interval: 0 });
+    const queue = create({ tasks, storage, intervalMilliseconds: 0 });
 
     await expect(queue.failed()).resolves.toEqual([failedTask, otherFailedTask]);
   });
@@ -195,7 +231,7 @@ describe("failed task management", () => {
   test("list() returns the pending tasks from storage", async () => {
     const storage = stubStorage([]);
     storage.list = vi.fn(async () => [failedTask]);
-    const queue = create({ tasks, storage, interval: 0 });
+    const queue = create({ tasks, storage, intervalMilliseconds: 0 });
 
     await expect(queue.list()).resolves.toEqual([failedTask]);
   });
@@ -203,7 +239,7 @@ describe("failed task management", () => {
   test("retry({id}) requeues the matching failed task via storage.retry and resolves void", async () => {
     const storage = stubStorage([]);
     storage.failed = vi.fn(async () => [failedTask]);
-    const queue = create({ tasks, storage, interval: 0 });
+    const queue = create({ tasks, storage, intervalMilliseconds: 0 });
 
     await expect(queue.retry({ id: "failed-id" })).resolves.toBeUndefined();
     expect(storage.retry).toHaveBeenCalledWith(failedTask);
@@ -214,7 +250,7 @@ describe("failed task management", () => {
     const storage = stubStorage([]);
     storage.failed = vi.fn(async () => [failedTask]);
     storage.retry = vi.fn(async () => failure);
-    const queue = create({ tasks, storage, interval: 0 });
+    const queue = create({ tasks, storage, intervalMilliseconds: 0 });
 
     await expect(queue.retry({ id: "failed-id" })).resolves.toBe(failure);
   });
@@ -222,7 +258,7 @@ describe("failed task management", () => {
   test("retry({id}) resolves void and does not call storage.retry when nothing matches", async () => {
     const storage = stubStorage([]);
     storage.failed = vi.fn(async () => [failedTask]);
-    const queue = create({ tasks, storage, interval: 0 });
+    const queue = create({ tasks, storage, intervalMilliseconds: 0 });
 
     await expect(queue.retry({ id: "missing-id" })).resolves.toBeUndefined();
     expect(storage.retry).not.toHaveBeenCalled();
@@ -231,7 +267,7 @@ describe("failed task management", () => {
   test("retryAll() retries every failed task and resolves void", async () => {
     const storage = stubStorage([]);
     storage.failed = vi.fn(async () => [failedTask, otherFailedTask]);
-    const queue = create({ tasks, storage, interval: 0 });
+    const queue = create({ tasks, storage, intervalMilliseconds: 0 });
 
     await expect(queue.retryAll()).resolves.toBeUndefined();
     expect(storage.retry).toHaveBeenCalledTimes(2);
@@ -244,7 +280,7 @@ describe("failed task management", () => {
     const storage = stubStorage([]);
     storage.failed = vi.fn(async () => [failedTask, otherFailedTask]);
     storage.retry = vi.fn(async () => failure);
-    const queue = create({ tasks, storage, interval: 0 });
+    const queue = create({ tasks, storage, intervalMilliseconds: 0 });
 
     await expect(queue.retryAll()).resolves.toBe(failure);
     expect(storage.retry).toHaveBeenCalledTimes(1);
@@ -253,7 +289,7 @@ describe("failed task management", () => {
 
   test("retryAll() resolves void when there are no failed tasks", async () => {
     const storage = stubStorage([]);
-    const queue = create({ tasks, storage, interval: 0 });
+    const queue = create({ tasks, storage, intervalMilliseconds: 0 });
 
     await expect(queue.retryAll()).resolves.toBeUndefined();
     expect(storage.retry).not.toHaveBeenCalled();
@@ -262,7 +298,7 @@ describe("failed task management", () => {
   test("remove({id}) removes exactly the matching failed task via storage.remove and resolves void", async () => {
     const storage = stubStorage([]);
     storage.failed = vi.fn(async () => [failedTask, otherFailedTask]);
-    const queue = create({ tasks, storage, interval: 0 });
+    const queue = create({ tasks, storage, intervalMilliseconds: 0 });
 
     await expect(queue.remove({ id: "other-failed-id" })).resolves.toBeUndefined();
     expect(storage.remove).toHaveBeenCalledTimes(1);
@@ -274,7 +310,7 @@ describe("failed task management", () => {
     const storage = stubStorage([]);
     storage.failed = vi.fn(async () => [failedTask]);
     storage.remove = vi.fn(async () => failure);
-    const queue = create({ tasks, storage, interval: 0 });
+    const queue = create({ tasks, storage, intervalMilliseconds: 0 });
 
     await expect(queue.remove({ id: "failed-id" })).resolves.toBe(failure);
   });
@@ -282,7 +318,7 @@ describe("failed task management", () => {
   test("remove({id}) resolves void and does not call storage.remove when nothing matches", async () => {
     const storage = stubStorage([]);
     storage.failed = vi.fn(async () => [failedTask]);
-    const queue = create({ tasks, storage, interval: 0 });
+    const queue = create({ tasks, storage, intervalMilliseconds: 0 });
 
     await expect(queue.remove({ id: "missing-id" })).resolves.toBeUndefined();
     expect(storage.remove).not.toHaveBeenCalled();

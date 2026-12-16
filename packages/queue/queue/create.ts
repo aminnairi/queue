@@ -1,7 +1,7 @@
 import { Infer, Payload } from "../payload";
 import { memory, QueuedTask, QueueStorage, QueueStorageFindError } from "../storage";
 import { InferPayload, Task } from "./task";
-import { seconds } from "../library/seconds";
+import { milliseconds } from "../library/milliseconds";
 
 export class TaskHandleError extends Error {
   public override readonly name = "TaskHandleError";
@@ -13,14 +13,21 @@ export interface CreateOptions<T extends Task<string, Payload>> {
    */
   storage?: QueueStorage<T>;
   /*
-   * Number of seconds to wait before find a new task. Default to 1.
+   * Number of milliseconds to wait before find a new task. Default to 1000.
    */
-  interval?: number;
+  intervalMilliseconds?: number;
   /**
    * Number of attempts after which a failing task is parked in the
    * dead-letter storage instead of being retried again. Default to 3.
    */
   attempts?: number;
+  /**
+   * Base delay in milliseconds between retrying a failed task within
+   * `handle`. The delay grows exponentially: the first retry waits
+   * `backoffMilliseconds`, the second twice that, and so on. Default
+   * to 1000.
+   */
+  backoffMilliseconds?: number;
   tasks: Array<T>;
 }
 
@@ -32,8 +39,9 @@ export type TaskHandlers<T extends Task<string, Payload>> = {
 
 export function create<T extends Task<string, Payload>>(options: CreateOptions<T>) {
   const storage = options.storage ?? memory(options.tasks);
-  const interval = options.interval ?? 1;
+  const intervalMilliseconds = options.intervalMilliseconds ?? 1000;
   const attempts = options.attempts ?? 3;
+  const backoffMilliseconds = options.backoffMilliseconds ?? 1000;
 
   void options;
 
@@ -56,35 +64,46 @@ export function create<T extends Task<string, Payload>>(options: CreateOptions<T
       const task = await storage.find();
 
       if (!task) {
-        await seconds(interval);
+        await milliseconds(intervalMilliseconds);
         continue;
       }
 
       if (task instanceof Error) {
         yield task;
-        await seconds(interval);
+        await milliseconds(intervalMilliseconds);
         continue;
       }
 
       let result: void | TaskHandleError;
+      let failures = task.attempts;
 
-      try {
-        result = await handlers[task.name as T["name"]](task.payload as InferPayload<T>);
-      } catch (error) {
-        result =
-          error instanceof TaskHandleError
-            ? error
-            : new TaskHandleError(error instanceof Error ? error.message : String(error));
-      }
+      while (true) {
+        try {
+          result = await handlers[task.name as T["name"]](task.payload as InferPayload<T>);
+        } catch (error) {
+          result =
+            error instanceof TaskHandleError
+              ? error
+              : new TaskHandleError(error instanceof Error ? error.message : String(error));
+        }
 
-      if (result instanceof Error) {
-        await storage.retried(task as QueuedTask<T>, attempts);
-      } else {
-        await storage.processed(task as QueuedTask<T>);
+        if (!(result instanceof Error)) {
+          await storage.processed(task as QueuedTask<T>);
+          break;
+        }
+
+        failures += 1;
+
+        if (failures >= attempts) {
+          await storage.retried({ ...(task as QueuedTask<T>), attempts: failures - 1 }, attempts);
+          break;
+        }
+
+        await milliseconds(backoffMilliseconds * 2 ** (failures - task.attempts - 1));
       }
 
       yield result;
-      await seconds(interval);
+      await milliseconds(intervalMilliseconds);
     }
   }
 

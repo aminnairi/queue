@@ -45,7 +45,6 @@ const migrations: Array<Migration> = [
       `);
     },
   },
-  },
 ];
 
 function migrate(database: DatabaseSync) {

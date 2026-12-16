@@ -28,6 +28,13 @@ export interface CreateOptions<T extends Task<string, Payload>> {
    * and is not claimed by any worker before then. Default to 1000.
    */
   backoffMilliseconds?: number;
+  /**
+   * Extra random delay in milliseconds, drawn uniformly from
+   * `[0, jitterMilliseconds]` and added to the schedule when a task is
+   * retried, so tasks that failed together do not become eligible
+   * again at the same instant. Default to 0 (no jitter).
+   */
+  jitterMilliseconds?: number;
   tasks: Array<T>;
 }
 
@@ -42,6 +49,7 @@ export function create<T extends Task<string, Payload>>(options: CreateOptions<T
   const intervalMilliseconds = options.intervalMilliseconds ?? 1000;
   const attempts = options.attempts ?? 3;
   const backoffMilliseconds = options.backoffMilliseconds ?? 1000;
+  const jitterMilliseconds = options.jitterMilliseconds ?? 0;
 
   void options;
 
@@ -87,7 +95,7 @@ export function create<T extends Task<string, Payload>>(options: CreateOptions<T
       }
 
       if (result instanceof Error) {
-        await storage.retried(task as QueuedTask<T>, attempts, backoffMilliseconds);
+        await storage.retried(task as QueuedTask<T>, attempts, backoffMilliseconds, jitterMilliseconds);
       } else {
         await storage.processed(task as QueuedTask<T>);
       }

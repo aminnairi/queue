@@ -57,7 +57,7 @@ export interface QueueStorage<T extends Task<string, Payload>> {
    * its attempts reach `attempts`, park it in the dead-letter
    * storage instead of making it pending again.
    */
-  retried(task: QueuedTask<T>, attempts: number, backoffMilliseconds: number): Promise<void>
+  retried(task: QueuedTask<T>, attempts: number, backoffMilliseconds: number, jitterMilliseconds: number): Promise<void>
   /**
    * List every task parked in the dead-letter storage, oldest failure
    * first.

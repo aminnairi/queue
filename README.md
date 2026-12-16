@@ -160,12 +160,17 @@ Both sides of this are configured on `Queue.create(...)`:
   `backoffMilliseconds * attempts ** 2` (attempts after increment):
   with the default `1000`, the first retry is scheduled 1s later, the
   next 4s later, and so on. Defaults to `1000`.
+- `jitterMilliseconds` — an extra random delay, drawn uniformly from
+  `[0, jitterMilliseconds]` and added to that schedule, so tasks that
+  failed together do not all become eligible at the same instant.
+  Defaults to `0` (no jitter).
 
 ```ts
 const queue = Queue.create({
   tasks,
   attempts: 5, // dead-letter a task after 5 failed attempts
   backoffMilliseconds: 1000, // retry scheduling: 1s, 4s, 9s, 16s after failures
+  jitterMilliseconds: 1000, // plus up to 1s of random spread per retry
 });
 ```
 
@@ -219,7 +224,7 @@ interface QueueStorage<T extends Task<string, Payload>> {
   send(task: QueuedTask<T>): Promise<void | QueueStorageSendError>;
   find(): Promise<QueuedTask<T> | QueueStorageFindError | undefined>;
   processed(task: QueuedTask<T>): Promise<void>;
-  retried(task: QueuedTask<T>, attempts: number, backoffMilliseconds: number): Promise<void>;
+  retried(task: QueuedTask<T>, attempts: number, backoffMilliseconds: number, jitterMilliseconds: number): Promise<void>;
   failed(): Promise<Array<QueuedTask<T>>>;
   list(): Promise<Array<QueuedTask<T>>>;
   retry(task: QueuedTask<T>): Promise<void | QueueStorageRetryError>;
@@ -250,7 +255,8 @@ interface QueueStorage<T extends Task<string, Payload>> {
 - `retried` is called by `handle` when a handler fails (returns a
   `TaskHandleError` or throws): it increments `attempts`, stamps
   `retriedAt`, and schedules the next eligibility at
-  `retriedAt + backoffMilliseconds * attempts ** 2`. Once attempts reach
+  `retriedAt + backoffMilliseconds * attempts ** 2 + jitter`, where the
+  jitter is drawn uniformly from `[0, jitterMilliseconds]`. Once attempts reach
   the `attempts` threshold it parks the task in the dead-letter storage
   — the `failed_tasks` table for SQLite — with `failedAt` stamped.
 

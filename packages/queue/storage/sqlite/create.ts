@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { define, QueueStorageRemoveError, QueueStorageRetryError } from "..";
 import { Task } from "../../queue";
 import { Payload } from "../../payload";
+import { jitter } from "../../library/jitter";
 
 interface Migration {
   readonly version: number;
@@ -121,7 +122,7 @@ export const create = <Name extends string, T extends Task<Name, Payload>>(
       `);
       query.run(Date.now(), task.id);
     },
-    retried: async (task, attempts, backoffMilliseconds) => {
+    retried: async (task, attempts, backoffMilliseconds, jitterMilliseconds) => {
       const row = database
         .prepare("SELECT attempts FROM tasks WHERE identifier = ?")
         .get(task.id);
@@ -163,7 +164,7 @@ export const create = <Name extends string, T extends Task<Name, Payload>>(
           SET attempts = ?, retried_at = ?, eligible_at = ?, claimed_at = NULL
           WHERE identifier = ?
         `)
-        .run(newAttempts, now, now + backoffMilliseconds * newAttempts ** 2, task.id);
+        .run(newAttempts, now, now + backoffMilliseconds * newAttempts ** 2 + jitter(jitterMilliseconds), task.id);
     },
     list: async () => {
       const rows = database

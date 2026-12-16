@@ -123,14 +123,14 @@ describe("create()", () => {
     expect(first.value).toBe(failure);
     expect(second.value).toBeUndefined();
     expect(storage.retried).toHaveBeenCalledTimes(1);
-    expect(storage.retried).toHaveBeenCalledWith(emailTask, 3, 0);
+    expect(storage.retried).toHaveBeenCalledWith(emailTask, 3, 0, 0);
     expect(storage.processed).toHaveBeenCalledTimes(1);
   });
 
-  test("forwards the attempts and backoffMilliseconds options from create() to storage.retried()", async () => {
+  test("forwards the attempts, backoffMilliseconds and jitterMilliseconds options from create() to storage.retried()", async () => {
     const emailTask = { id: "email-task-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "user@domain.com" } } as const;
     const storage = stubStorage([emailTask]);
-    const queue = create({ tasks, storage, intervalMilliseconds: 0, attempts: 5, backoffMilliseconds: 250 });
+    const queue = create({ tasks, storage, intervalMilliseconds: 0, attempts: 5, backoffMilliseconds: 250, jitterMilliseconds: 100 });
 
     let calls = 0;
     const handler = queue.handle({
@@ -146,7 +146,7 @@ describe("create()", () => {
 
     expect((step.value as TaskHandleError).message).toBe("could not send");
     expect(calls).toBe(1);
-    expect(storage.retried).toHaveBeenCalledWith(emailTask, 5, 250);
+    expect(storage.retried).toHaveBeenCalledWith(emailTask, 5, 250, 100);
     expect(storage.processed).not.toHaveBeenCalled();
   });
 

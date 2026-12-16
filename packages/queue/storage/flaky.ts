@@ -1,4 +1,5 @@
 import { QueuedTask, QueueStorage, QueueStorageFindError } from ".";
+import { jitter } from "../library/jitter";
 import { Payload } from "../payload";
 import { Task } from "../queue/task";
 
@@ -32,14 +33,14 @@ export class FlakyQueueStorage<T extends Task<string, Payload>> implements Queue
     this.tasks.delete(task.id);
   }
 
-  public async retried(task: QueuedTask<T>, attempts: number, backoffMilliseconds: number) {
+  public async retried(task: QueuedTask<T>, attempts: number, backoffMilliseconds: number, jitterMilliseconds: number) {
     const now = Date.now();
     const nextAttempts = task.attempts + 1;
     const retriedTask: QueuedTask<T> = {
       ...task,
       attempts: nextAttempts,
       retriedAt: now,
-      eligibleAt: now + backoffMilliseconds * nextAttempts ** 2,
+      eligibleAt: now + backoffMilliseconds * nextAttempts ** 2 + jitter(jitterMilliseconds),
     };
 
     this.tasks.delete(task.id);

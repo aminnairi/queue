@@ -198,7 +198,7 @@ describe("sqlite storage", () => {
     await storage.send({ id: "second-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "second@domain.com" } });
 
     const first = await storage.find();
-    await storage.retried(first as QueuedTask<typeof tasks[number]>, 3, 0);
+    await storage.retried(first as QueuedTask<typeof tasks[number]>, 3, 0, 0);
 
     expect((await storage.find() as QueuedTask<typeof tasks[number]>)?.id).toBe("second-id");
 
@@ -215,11 +215,11 @@ describe("sqlite storage", () => {
     await storage.send({ id: "task-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "user@domain.com" } });
 
     const first = await storage.find();
-    await storage.retried(first as QueuedTask<typeof tasks[number]>, 2, 0);
+    await storage.retried(first as QueuedTask<typeof tasks[number]>, 2, 0, 0);
     expect(rows(path).result).toHaveLength(1);
 
     const second = await storage.find();
-    await storage.retried(second as QueuedTask<typeof tasks[number]>, 2, 0);
+    await storage.retried(second as QueuedTask<typeof tasks[number]>, 2, 0, 0);
 
     expect(await storage.find()).toBeUndefined();
 
@@ -248,7 +248,7 @@ describe("sqlite storage", () => {
     await storage.send({ id: "task-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "user@domain.com" } });
 
     const found = await storage.find();
-    await storage.retried(found as QueuedTask<typeof tasks[number]>, 1, 0);
+    await storage.retried(found as QueuedTask<typeof tasks[number]>, 1, 0, 0);
 
     const failed = await storage.failed();
     expect(failed).toHaveLength(1);
@@ -264,7 +264,7 @@ describe("sqlite storage", () => {
     expect((requeued as QueuedTask<typeof tasks[number]>)?.retriedAt).toBeNull();
     expect((requeued as QueuedTask<typeof tasks[number]>)?.failedAt).toBeNull();
 
-    await storage.retried(requeued as QueuedTask<typeof tasks[number]>, 1, 0);
+    await storage.retried(requeued as QueuedTask<typeof tasks[number]>, 1, 0, 0);
     expect(await storage.failed()).toHaveLength(1);
 
     await storage.remove((await storage.failed())[0]!);
@@ -301,7 +301,7 @@ describe("sqlite storage", () => {
 
     await storage.send({ id: "task-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "user@domain.com" } });
     const found = await storage.find();
-    await storage.retried(found as QueuedTask<typeof tasks[number]>, 1, 0);
+    await storage.retried(found as QueuedTask<typeof tasks[number]>, 1, 0, 0);
     const failed = await storage.failed();
 
     const database = new DatabaseSync(path);
@@ -326,7 +326,7 @@ describe("sqlite storage", () => {
     expect((await storage.list()).map((task) => task.id)).toEqual(["first-id", "second-id"]);
 
     const first = await storage.find();
-    await storage.retried(first as QueuedTask<typeof tasks[number]>, 3, 0);
+    await storage.retried(first as QueuedTask<typeof tasks[number]>, 3, 0, 0);
 
     // The retried task goes back behind the other pending task.
     const listed = await storage.list();
@@ -362,11 +362,12 @@ describe("sqlite storage", () => {
     await storage.send({ id: "task-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "user@domain.com" } });
 
     const found = await storage.find();
-    await storage.retried(found as QueuedTask<typeof tasks[number]>, 3, 1000);
+    await storage.retried(found as QueuedTask<typeof tasks[number]>, 3, 1000, 1000);
 
     const listed = await storage.list();
     expect(listed).toHaveLength(1);
-    expect(listed[0]?.eligibleAt).toBe((listed[0]?.retriedAt ?? 0) + 1000);
+    expect(listed[0]?.eligibleAt).toBeGreaterThanOrEqual((listed[0]?.retriedAt ?? 0) + 1000);
+    expect(listed[0]?.eligibleAt).toBeLessThanOrEqual((listed[0]?.retriedAt ?? 0) + 2000);
     expect(await storage.find()).toBeUndefined();
 
     const database = new DatabaseSync(path);
@@ -387,7 +388,7 @@ describe("sqlite storage", () => {
     database.exec("DROP TABLE failed_tasks");
     database.close();
 
-    await expect(storage.retried(found as QueuedTask<typeof tasks[number]>, 1, 0)).rejects.toThrow();
+    await expect(storage.retried(found as QueuedTask<typeof tasks[number]>, 1, 0, 0)).rejects.toThrow();
     expect(rows(path).result).toHaveLength(1);
   });
 
@@ -396,7 +397,7 @@ describe("sqlite storage", () => {
     const storage = create(path, tasks);
 
     await expect(
-      storage.retried({ id: "missing-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "user@domain.com" } }, 3, 0),
+      storage.retried({ id: "missing-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "user@domain.com" } }, 3, 0, 0),
     ).resolves.toBeUndefined();
   });
 

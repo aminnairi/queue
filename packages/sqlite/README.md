@@ -39,8 +39,8 @@ See the [`@aminnairi/queue` documentation](../queue/README.md) for how to declar
 
 ## 🧪 Examples
 
-- [`examples/sqlite`](../../examples/sqlite) — single process, persistent SQLite storage
-- [`examples/worker/sqlite`](../../examples/worker/sqlite) — worker + client processes over a shared SQLite file
+- [`examples/sqlite`](../../examples/sqlite/README.md) — single process, persistent SQLite storage
+- [`examples/worker/sqlite`](../../examples/worker/sqlite/README.md) — worker + client processes over a shared SQLite file
 
 ## 📄 License
 

@@ -22,10 +22,10 @@ export interface CreateOptions<T extends Task<string, Payload>> {
    */
   attempts?: number;
   /**
-   * Base delay in milliseconds between retrying a failed task within
-   * `handle`. The delay grows exponentially: the first retry waits
-   * `backoffMilliseconds`, the second twice that, and so on. Default
-   * to 1000.
+   * Base delay in milliseconds used to schedule a failed task's next
+   * attempt: it becomes eligible again after
+   * `backoffMilliseconds * attempts ** 2` (attempts after increment),
+   * and is not claimed by any worker before then. Default to 1000.
    */
   backoffMilliseconds?: number;
   tasks: Array<T>;
@@ -54,6 +54,7 @@ export function create<T extends Task<string, Payload>>(options: CreateOptions<T
       attempts: 0,
       retriedAt: null,
       failedAt: null,
+      eligibleAt: null,
       name,
       payload,
     });
@@ -75,31 +76,20 @@ export function create<T extends Task<string, Payload>>(options: CreateOptions<T
       }
 
       let result: void | TaskHandleError;
-      let failures = task.attempts;
 
-      while (true) {
-        try {
-          result = await handlers[task.name as T["name"]](task.payload as InferPayload<T>);
-        } catch (error) {
-          result =
-            error instanceof TaskHandleError
-              ? error
-              : new TaskHandleError(error instanceof Error ? error.message : String(error));
-        }
+      try {
+        result = await handlers[task.name as T["name"]](task.payload as InferPayload<T>);
+      } catch (error) {
+        result =
+          error instanceof TaskHandleError
+            ? error
+            : new TaskHandleError(error instanceof Error ? error.message : String(error));
+      }
 
-        if (!(result instanceof Error)) {
-          await storage.processed(task as QueuedTask<T>);
-          break;
-        }
-
-        failures += 1;
-
-        if (failures >= attempts) {
-          await storage.retried({ ...(task as QueuedTask<T>), attempts: failures - 1 }, attempts);
-          break;
-        }
-
-        await milliseconds(backoffMilliseconds * 2 ** (failures - task.attempts - 1));
+      if (result instanceof Error) {
+        await storage.retried(task as QueuedTask<T>, attempts, backoffMilliseconds);
+      } else {
+        await storage.processed(task as QueuedTask<T>);
       }
 
       yield result;

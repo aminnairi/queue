@@ -29,7 +29,7 @@ const tasks = [
 type Tasks = typeof tasks[number];
 type AnyQueuedTask = QueuedTask<Tasks>;
 
-const emailTask: AnyQueuedTask = { id: "email-task-id", attempts: 0, retriedAt: null, failedAt: null, name: "email", payload: { to: "user@domain.com" } };
+const emailTask: AnyQueuedTask = { id: "email-task-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "user@domain.com" } };
 
 describe("storage errors", () => {
   test("QueueStorageFindError carries the task and the reason", () => {
@@ -86,21 +86,21 @@ describe("memory storage", () => {
     const storage = new MemoryQueueStorage<Tasks>();
 
     await storage.send(emailTask);
-    await storage.send({ id: "invoice-task-id", attempts: 0, retriedAt: null, failedAt: null, name: "invoice", payload: { id: "1", amount: 12.5 } });
+    await storage.send({ id: "invoice-task-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "invoice", payload: { id: "1", amount: 12.5 } });
 
     expect(await storage.find()).toEqual(emailTask);
-    expect(await storage.find()).toEqual({ id: "invoice-task-id", attempts: 0, retriedAt: null, failedAt: null, name: "invoice", payload: { id: "1", amount: 12.5 } });
+    expect(await storage.find()).toEqual({ id: "invoice-task-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "invoice", payload: { id: "1", amount: 12.5 } });
     expect(await storage.find()).toBeUndefined();
   });
 
   test("several pending tasks can share the same name", async () => {
     const storage = new MemoryQueueStorage<Tasks>();
 
-    await storage.send({ id: "first-id", attempts: 0, retriedAt: null, failedAt: null, name: "email", payload: { to: "first@domain.com" } });
-    await storage.send({ id: "second-id", attempts: 0, retriedAt: null, failedAt: null, name: "email", payload: { to: "second@domain.com" } });
+    await storage.send({ id: "first-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "first@domain.com" } });
+    await storage.send({ id: "second-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "second@domain.com" } });
 
-    expect(await storage.find()).toEqual({ id: "first-id", attempts: 0, retriedAt: null, failedAt: null, name: "email", payload: { to: "first@domain.com" } });
-    expect(await storage.find()).toEqual({ id: "second-id", attempts: 0, retriedAt: null, failedAt: null, name: "email", payload: { to: "second@domain.com" } });
+    expect(await storage.find()).toEqual({ id: "first-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "first@domain.com" } });
+    expect(await storage.find()).toEqual({ id: "second-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "second@domain.com" } });
     expect(await storage.find()).toBeUndefined();
   });
 
@@ -125,12 +125,12 @@ describe("memory storage", () => {
     const storage = new MemoryQueueStorage<Tasks>();
 
     await storage.send(emailTask);
-    await storage.send({ id: "second-id", attempts: 0, retriedAt: null, failedAt: null, name: "email", payload: { to: "second@domain.com" } });
+    await storage.send({ id: "second-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "second@domain.com" } });
 
     const first = await storage.find();
-    await storage.retried(first as AnyQueuedTask, 3);
+    await storage.retried(first as AnyQueuedTask, 3, 0);
 
-    expect(await storage.find()).toEqual({ id: "second-id", attempts: 0, retriedAt: null, failedAt: null, name: "email", payload: { to: "second@domain.com" } });
+    expect(await storage.find()).toEqual({ id: "second-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "second@domain.com" } });
     const retried = await storage.find();
     expect((retried as AnyQueuedTask)?.attempts).toBe(1);
     expect((retried as AnyQueuedTask)?.retriedAt).toBeTypeOf("number");
@@ -141,9 +141,26 @@ describe("memory storage", () => {
 
     await storage.send(emailTask);
     const found = await storage.find();
-    await storage.retried(found as AnyQueuedTask, 1);
+    await storage.retried(found as AnyQueuedTask, 1, 0);
 
     expect(await storage.find()).toBeUndefined();
+  });
+
+  test("retried() schedules eligibility in the future and find() skips the task until then", async () => {
+    const storage = new MemoryQueueStorage<Tasks>();
+
+    await storage.send(emailTask);
+
+    const found = await storage.find();
+    await storage.retried(found as AnyQueuedTask, 3, 1000);
+
+    const listed = await storage.list();
+    expect(listed).toHaveLength(1);
+    expect(listed[0]?.eligibleAt).toBe((listed[0]?.retriedAt ?? 0) + 1000);
+    expect(await storage.find()).toBeUndefined();
+
+    listed[0]!.eligibleAt = Date.now() - 1;
+    expect((await storage.find() as AnyQueuedTask)?.attempts).toBe(1);
   });
 
   test("failed() lists dead-lettered tasks, retry() requeues them fresh, remove() deletes them", async () => {
@@ -153,7 +170,7 @@ describe("memory storage", () => {
 
     await storage.send(emailTask);
     const found = await storage.find();
-    await storage.retried(found as AnyQueuedTask, 1);
+    await storage.retried(found as AnyQueuedTask, 1, 0);
 
     const failed = await storage.failed();
     expect(failed).toHaveLength(1);
@@ -170,7 +187,7 @@ describe("memory storage", () => {
 
     await storage.send(emailTask);
     const foundAgain = await storage.find();
-    await storage.retried(foundAgain as AnyQueuedTask, 1);
+    await storage.retried(foundAgain as AnyQueuedTask, 1, 0);
     expect(await storage.failed()).toHaveLength(1);
 
     await storage.remove((await storage.failed())[0]!);
@@ -183,12 +200,12 @@ describe("memory storage", () => {
     const storage = new MemoryQueueStorage<Tasks>();
 
     await storage.send(emailTask);
-    await storage.send({ id: "second-id", attempts: 0, retriedAt: null, failedAt: null, name: "email", payload: { to: "second@domain.com" } });
+    await storage.send({ id: "second-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "second@domain.com" } });
 
     expect((await storage.list()).map((task) => task.id)).toEqual(["email-task-id", "second-id"]);
 
     const first = await storage.find();
-    await storage.retried(first as AnyQueuedTask, 3);
+    await storage.retried(first as AnyQueuedTask, 3, 0);
 
     const listed = await storage.list();
     expect(listed.map((task) => task.id)).toEqual(["second-id", "email-task-id"]);
@@ -256,10 +273,10 @@ describe("flaky storage", () => {
     const storage = new FlakyQueueStorage<Tasks>();
 
     await storage.send(emailTask);
-    await storage.send({ id: "second-id", attempts: 0, retriedAt: null, failedAt: null, name: "email", payload: { to: "second@domain.com" } });
+    await storage.send({ id: "second-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "second@domain.com" } });
 
     const first = await storage.find();
-    await storage.retried(first as AnyQueuedTask, 3);
+    await storage.retried(first as AnyQueuedTask, 3, 0);
 
     expect((await storage.find() as AnyQueuedTask)?.id).toBe("second-id");
     expect((await storage.find() as AnyQueuedTask)?.attempts).toBe(1);
@@ -272,7 +289,7 @@ describe("flaky storage", () => {
 
     await storage.send(emailTask);
     const found = await storage.find();
-    await storage.retried(found as AnyQueuedTask, 1);
+    await storage.retried(found as AnyQueuedTask, 1, 0);
 
     expect(await storage.find()).toBeUndefined();
   });
@@ -284,7 +301,7 @@ describe("flaky storage", () => {
 
     await storage.send(emailTask);
     const found = await storage.find();
-    await storage.retried(found as AnyQueuedTask, 1);
+    await storage.retried(found as AnyQueuedTask, 1, 0);
 
     const failed = await storage.failed();
     expect(failed).toHaveLength(1);
@@ -296,7 +313,7 @@ describe("flaky storage", () => {
 
     await storage.send(emailTask);
     const foundAgain = await storage.find();
-    await storage.retried(foundAgain as AnyQueuedTask, 1);
+    await storage.retried(foundAgain as AnyQueuedTask, 1, 0);
     await storage.remove((await storage.failed())[0]!);
     expect(await storage.failed()).toEqual([]);
   });
@@ -305,7 +322,7 @@ describe("flaky storage", () => {
     const storage = new FlakyQueueStorage<Tasks>();
 
     await storage.send(emailTask);
-    await storage.send({ id: "second-id", attempts: 0, retriedAt: null, failedAt: null, name: "email", payload: { to: "second@domain.com" } });
+    await storage.send({ id: "second-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "second@domain.com" } });
 
     expect((await storage.list()).map((task) => task.id)).toEqual(["email-task-id", "second-id"]);
   });

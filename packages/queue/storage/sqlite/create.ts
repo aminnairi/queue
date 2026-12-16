@@ -20,7 +20,8 @@ const migrations: Array<Migration> = [
           claimed_at INTEGER,
           processed_at INTEGER,
           attempts INTEGER NOT NULL DEFAULT 0,
-          retried_at INTEGER
+          retried_at INTEGER,
+          eligible_at INTEGER
         );
         CREATE TABLE failed_tasks (
           identifier TEXT PRIMARY KEY,
@@ -79,13 +80,13 @@ export const create = <Name extends string, T extends Task<Name, Payload>>(
           WHERE identifier = (
             SELECT identifier
             FROM tasks
-            WHERE claimed_at IS NULL AND processed_at IS NULL
-            ORDER BY COALESCE(retried_at, created_at) ASC, attempts ASC, rowid ASC
+            WHERE claimed_at IS NULL AND processed_at IS NULL AND (eligible_at IS NULL OR eligible_at <= ?)
+            ORDER BY COALESCE(eligible_at, created_at) ASC, attempts ASC, rowid ASC
             LIMIT 1
           )
-          RETURNING data, attempts, retried_at
+          RETURNING data, attempts, retried_at, eligible_at
         `)
-        .get(Date.now());
+        .get(Date.now(), Date.now());
 
       if (row === undefined) {
         return undefined;
@@ -102,6 +103,7 @@ export const create = <Name extends string, T extends Task<Name, Payload>>(
         attempts: Number(row["attempts"]),
         retriedAt: row["retried_at"] === null ? null : Number(row["retried_at"]),
         failedAt: null,
+        eligibleAt: row["eligible_at"] === null ? null : Number(row["eligible_at"]),
       };
     },
     send: async (task) => {
@@ -119,7 +121,7 @@ export const create = <Name extends string, T extends Task<Name, Payload>>(
       `);
       query.run(Date.now(), task.id);
     },
-    retried: async (task, attempts) => {
+    retried: async (task, attempts, backoffMilliseconds) => {
       const row = database
         .prepare("SELECT attempts FROM tasks WHERE identifier = ?")
         .get(task.id);
@@ -158,18 +160,18 @@ export const create = <Name extends string, T extends Task<Name, Payload>>(
       database
         .prepare(`
           UPDATE tasks
-          SET attempts = ?, retried_at = ?, claimed_at = NULL
+          SET attempts = ?, retried_at = ?, eligible_at = ?, claimed_at = NULL
           WHERE identifier = ?
         `)
-        .run(newAttempts, now, task.id);
+        .run(newAttempts, now, now + backoffMilliseconds * newAttempts ** 2, task.id);
     },
     list: async () => {
       const rows = database
         .prepare(`
-          SELECT data, attempts, retried_at
+          SELECT data, attempts, retried_at, eligible_at
           FROM tasks
           WHERE claimed_at IS NULL AND processed_at IS NULL
-          ORDER BY COALESCE(retried_at, created_at) ASC, attempts ASC, rowid ASC
+          ORDER BY COALESCE(eligible_at, created_at) ASC, attempts ASC, rowid ASC
         `)
         .all();
 
@@ -178,6 +180,7 @@ export const create = <Name extends string, T extends Task<Name, Payload>>(
         attempts: Number(row["attempts"]),
         retriedAt: row["retried_at"] === null ? null : Number(row["retried_at"]),
         failedAt: null,
+        eligibleAt: row["eligible_at"] === null ? null : Number(row["eligible_at"]),
       }));
     },
     failed: async () => {
@@ -194,6 +197,7 @@ export const create = <Name extends string, T extends Task<Name, Payload>>(
         attempts: Number(row["attempts"]),
         retriedAt: row["retried_at"] === null ? null : Number(row["retried_at"]),
         failedAt: row["failed_at"] === null ? null : Number(row["failed_at"]),
+        eligibleAt: null,
       }));
     },
     retry: async (task) => {
@@ -202,8 +206,8 @@ export const create = <Name extends string, T extends Task<Name, Payload>>(
       try {
         database
           .prepare(`
-            INSERT INTO tasks(identifier, data, created_at, claimed_at, processed_at, attempts, retried_at)
-            SELECT identifier, data, created_at, NULL, NULL, 0, NULL
+            INSERT INTO tasks(identifier, data, created_at, claimed_at, processed_at, attempts, retried_at, eligible_at)
+            SELECT identifier, data, created_at, NULL, NULL, 0, NULL, NULL
             FROM failed_tasks
             WHERE identifier = ?
           `)

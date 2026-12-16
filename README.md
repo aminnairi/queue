@@ -143,28 +143,29 @@ const queue = Queue.create({
 ### Retries and dead-lettering (`attempts`)
 
 When a handler fails — by returning a `TaskHandleError` or by throwing —
-`handle` retries it **in place**: the task stays claimed while the
-handler runs again after an exponentially growing delay. Only once all
-its attempts are exhausted is it parked in the dead-letter storage
-instead (the `failed_tasks` table for SQLite), with its `attempts`
-counter at the threshold and `failedAt` stamped. Intermediate failures
-are not yielded; `handle` yields only the final outcome (success, or
-the last error once dead-lettered).
+the failure is yielded and the task is **scheduled for a later retry**:
+its `attempts` counter is incremented, `retriedAt` is stamped, and it
+only becomes claimable again once its `eligibleAt` time has passed, in
+fair order with the other waiting tasks. The worker slot is *not*
+blocked while it waits. Once its attempts reach the configured
+threshold it is instead parked in the dead-letter storage (the
+`failed_tasks` table for SQLite), with `failedAt` stamped.
 
 Both sides of this are configured on `Queue.create(...)`:
 
 - `attempts` — the total number of times the handler runs before the
   task is dead-lettered. Defaults to `3`.
-- `backoffMilliseconds` — the base retry delay, in milliseconds. The
-  wait before each retry doubles: the first retry waits
-  `backoffMilliseconds`, the second twice that, and so on. Defaults
-  to `1000`.
+- `backoffMilliseconds` — the base retry delay, in milliseconds. After
+  a failure the task becomes eligible again after
+  `backoffMilliseconds * attempts ** 2` (attempts after increment):
+  with the default `1000`, the first retry is scheduled 1s later, the
+  next 4s later, and so on. Defaults to `1000`.
 
 ```ts
 const queue = Queue.create({
   tasks,
   attempts: 5, // dead-letter a task after 5 failed attempts
-  backoffMilliseconds: 1000, // retry waits: 1s, 2s, 4s, 8s between runs
+  backoffMilliseconds: 1000, // retry scheduling: 1s, 4s, 9s, 16s after failures
 });
 ```
 
@@ -218,7 +219,7 @@ interface QueueStorage<T extends Task<string, Payload>> {
   send(task: QueuedTask<T>): Promise<void | QueueStorageSendError>;
   find(): Promise<QueuedTask<T> | QueueStorageFindError | undefined>;
   processed(task: QueuedTask<T>): Promise<void>;
-  retried(task: QueuedTask<T>, attempts: number): Promise<void>;
+  retried(task: QueuedTask<T>, attempts: number, backoffMilliseconds: number): Promise<void>;
   failed(): Promise<Array<QueuedTask<T>>>;
   list(): Promise<Array<QueuedTask<T>>>;
   retry(task: QueuedTask<T>): Promise<void | QueueStorageRetryError>;
@@ -246,10 +247,12 @@ interface QueueStorage<T extends Task<string, Payload>> {
   functions (there is intentionally no bulk-remove). `queue.retryAll()`
   likewise returns `void`, or the first `QueueStorageRetryError`
   encountered (stopping there).
-- `retried` is called by `handle` only once a task has exhausted its
-  `attempts` (see above): this parks it in the dead-letter storage —
-  the `failed_tasks` table for SQLite — with its final `attempts` count
-  and `failedAt` stamped.
+- `retried` is called by `handle` when a handler fails (returns a
+  `TaskHandleError` or throws): it increments `attempts`, stamps
+  `retriedAt`, and schedules the next eligibility at
+  `retriedAt + backoffMilliseconds * attempts ** 2`. Once attempts reach
+  the `attempts` threshold it parks the task in the dead-letter storage
+  — the `failed_tasks` table for SQLite — with `failedAt` stamped.
 
 Errors are **returned as values**, not thrown — always check for
 `instanceof Error` after `send`, and inside the `handle` loop.
@@ -389,12 +392,3 @@ and run with its `dev` / `build` / `start` scripts (Rolldown):
 ## 📄 License
 
 See [`LICENSE`](./LICENSE).
-
-## ⚠️ Current limitations
-
-Please be aware of the behaviour of the current implementation:
-
-- **Retries block the worker slot.** While `handle` backs off between
-  attempts, that task stays claimed and this worker does not pick up
-  other tasks — other worker processes using the same storage are
-  unaffected.

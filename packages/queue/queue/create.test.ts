@@ -62,8 +62,8 @@ describe("create()", () => {
   test("waits and retries when find() returns nothing, then handles the task", async () => {
     const storage = stubStorage([
       undefined,
-      { id: "invoice-task-id", attempts: 0, retriedAt: null, failedAt: null, name: "invoice", payload: { id: "1", amount: 42 } },
-      { id: "email-task-id", attempts: 0, retriedAt: null, failedAt: null, name: "email", payload: { to: "user@domain.com" } },
+      { id: "invoice-task-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "invoice", payload: { id: "1", amount: 42 } },
+      { id: "email-task-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "user@domain.com" } },
     ]);
     const queue = create({ tasks, storage, intervalMilliseconds: 0 });
 
@@ -81,11 +81,11 @@ describe("create()", () => {
 
     expect(storage.find).toHaveBeenCalledTimes(3);
     expect(handled).toEqual([{ id: "1", amount: 42 }]);
-    expect(storage.processed).toHaveBeenCalledWith({ id: "invoice-task-id", attempts: 0, retriedAt: null, failedAt: null, name: "invoice", payload: { id: "1", amount: 42 } });
+    expect(storage.processed).toHaveBeenCalledWith({ id: "invoice-task-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "invoice", payload: { id: "1", amount: 42 } });
   });
 
   test("yields find errors and keeps polling", async () => {
-    const failedTask: AnyQueuedTask = { id: "email-task-id", attempts: 0, retriedAt: null, failedAt: null, name: "email", payload: { to: "user@domain.com" } };
+    const failedTask: AnyQueuedTask = { id: "email-task-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "user@domain.com" } };
     const error = new QueueStorageFindError(failedTask, "storage unavailable");
     const storage = stubStorage([error, failedTask]);
     const queue = create({ tasks, storage, intervalMilliseconds: 0 });
@@ -104,10 +104,9 @@ describe("create()", () => {
     expect(second.value).toBeUndefined();
   });
 
-  test("retries a TaskHandleError returned by the handler in place, then processes the task on success", async () => {
-    const storage = stubStorage([
-      { id: "email-task-id", attempts: 0, retriedAt: null, failedAt: null, name: "email", payload: { to: "user@domain.com" } },
-    ]);
+  test("yields a TaskHandleError returned by the handler and retries the task via storage", async () => {
+    const emailTask = { id: "email-task-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "user@domain.com" } } as const;
+    const storage = stubStorage([emailTask, emailTask]);
     const queue = create({ tasks, storage, intervalMilliseconds: 0, backoffMilliseconds: 0 });
     const failure = new TaskHandleError("could not send");
 
@@ -117,19 +116,21 @@ describe("create()", () => {
       invoice: async () => {},
     });
 
-    const step = await handler.next();
+    const first = await handler.next();
+    const second = await handler.next();
     await handler.return(undefined);
 
-    expect(step.value).toBeUndefined();
-    expect(calls).toBe(2);
-    expect(storage.retried).not.toHaveBeenCalled();
+    expect(first.value).toBe(failure);
+    expect(second.value).toBeUndefined();
+    expect(storage.retried).toHaveBeenCalledTimes(1);
+    expect(storage.retried).toHaveBeenCalledWith(emailTask, 3, 0);
     expect(storage.processed).toHaveBeenCalledTimes(1);
   });
 
-  test("parks the task in the DLQ via storage.retried once attempts are exhausted, yielding the last error", async () => {
-    const emailTask = { id: "email-task-id", attempts: 0, retriedAt: null, failedAt: null, name: "email", payload: { to: "user@domain.com" } } as const;
+  test("forwards the attempts and backoffMilliseconds options from create() to storage.retried()", async () => {
+    const emailTask = { id: "email-task-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "user@domain.com" } } as const;
     const storage = stubStorage([emailTask]);
-    const queue = create({ tasks, storage, intervalMilliseconds: 0, attempts: 5, backoffMilliseconds: 0 });
+    const queue = create({ tasks, storage, intervalMilliseconds: 0, attempts: 5, backoffMilliseconds: 250 });
 
     let calls = 0;
     const handler = queue.handle({
@@ -144,54 +145,14 @@ describe("create()", () => {
     await handler.return(undefined);
 
     expect((step.value as TaskHandleError).message).toBe("could not send");
-    expect(calls).toBe(5);
-    expect(storage.retried).toHaveBeenCalledTimes(1);
-    expect(storage.retried).toHaveBeenCalledWith({ ...emailTask, attempts: 4 }, 5);
+    expect(calls).toBe(1);
+    expect(storage.retried).toHaveBeenCalledWith(emailTask, 5, 250);
     expect(storage.processed).not.toHaveBeenCalled();
   });
 
-  test("waits backoffMilliseconds with exponential growth between in-handler retries", async () => {
-    vi.useFakeTimers();
-
-    try {
-      const storage = stubStorage([
-        { id: "email-task-id", attempts: 0, retriedAt: null, failedAt: null, name: "email", payload: { to: "user@domain.com" } },
-      ]);
-      const queue = create({ tasks, storage, intervalMilliseconds: 0, backoffMilliseconds: 1000 });
-
-      let calls = 0;
-      const handler = queue.handle({
-        email: async () => (calls++ < 2 ? new TaskHandleError("could not send") : undefined),
-        invoice: async () => {},
-      });
-
-      const pending = handler.next();
-
-      await vi.advanceTimersByTimeAsync(999);
-      expect(calls).toBe(1);
-
-      await vi.advanceTimersByTimeAsync(1);
-      expect(calls).toBe(2);
-
-      await vi.advanceTimersByTimeAsync(1999);
-      expect(calls).toBe(2);
-
-      await vi.advanceTimersByTimeAsync(1);
-
-      const step = await pending;
-      await handler.return(undefined);
-
-      expect(calls).toBe(3);
-      expect(step.value).toBeUndefined();
-      expect(storage.processed).toHaveBeenCalledTimes(1);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  test("yields handler exceptions as TaskHandleError instead of throwing, and dead-letters after attempts", async () => {
-    const emailTask = { id: "email-task-id", attempts: 0, retriedAt: null, failedAt: null, name: "email", payload: { to: "user@domain.com" } } as const;
-    const storage = stubStorage([emailTask]);
+  test("yields handler exceptions as TaskHandleError instead of throwing, retrying each claim", async () => {
+    const emailTask = { id: "email-task-id", attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null, name: "email", payload: { to: "user@domain.com" } } as const;
+    const storage = stubStorage([emailTask, emailTask, emailTask]);
     const queue = create({ tasks, storage, intervalMilliseconds: 0, backoffMilliseconds: 0 });
     const thrown = new TaskHandleError("already a handle error");
 
@@ -205,20 +166,25 @@ describe("create()", () => {
       invoice: async () => {},
     });
 
-    const step = await handler.next();
+    const first = await handler.next();
+    const second = await handler.next();
+    const third = await handler.next();
     await handler.return(undefined);
 
-    expect(step.value).toBeInstanceOf(TaskHandleError);
-    expect((step.value as TaskHandleError).message).toBe("plain string failure");
-    expect(storage.retried).toHaveBeenCalledTimes(1);
+    expect(first.value).toBeInstanceOf(TaskHandleError);
+    expect((first.value as TaskHandleError).message).toBe("smtp down");
+    expect(second.value).toBe(thrown);
+    expect(third.value).toBeInstanceOf(TaskHandleError);
+    expect((third.value as TaskHandleError).message).toBe("plain string failure");
+    expect(storage.retried).toHaveBeenCalledTimes(3);
     expect(storage.processed).not.toHaveBeenCalled();
   });
 
 });
 
 describe("failed task management", () => {
-  const failedTask: AnyQueuedTask = { id: "failed-id", attempts: 3, retriedAt: 123, failedAt: 456, name: "email", payload: { to: "user@domain.com" } };
-  const otherFailedTask: AnyQueuedTask = { id: "other-failed-id", attempts: 3, retriedAt: 123, failedAt: 457, name: "email", payload: { to: "other@domain.com" } };
+  const failedTask: AnyQueuedTask = { id: "failed-id", attempts: 3, retriedAt: 123, failedAt: 456, eligibleAt: 789, name: "email", payload: { to: "user@domain.com" } };
+  const otherFailedTask: AnyQueuedTask = { id: "other-failed-id", attempts: 3, retriedAt: 123, failedAt: 457, eligibleAt: 790, name: "email", payload: { to: "other@domain.com" } };
 
   test("failed() lists the dead-lettered tasks from storage", async () => {
     const storage = stubStorage([]);

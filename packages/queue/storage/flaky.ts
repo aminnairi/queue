@@ -8,7 +8,8 @@ export class FlakyQueueStorage<T extends Task<string, Payload>> implements Queue
   public constructor(private readonly tasks: Map<string, QueuedTask<T>> = new Map) {}
 
   public async find(): Promise<QueuedTask<T> | QueueStorageFindError | undefined> {
-    const task = this.tasks.values().next().value;
+    const now = Date.now();
+    const task = [...this.tasks.values()].find((candidate) => candidate.eligibleAt === null || candidate.eligibleAt <= now);
 
     if (task === undefined) {
       return task;
@@ -31,13 +32,20 @@ export class FlakyQueueStorage<T extends Task<string, Payload>> implements Queue
     this.tasks.delete(task.id);
   }
 
-  public async retried(task: QueuedTask<T>, attempts: number) {
-    const retriedTask: QueuedTask<T> = { ...task, attempts: task.attempts + 1, retriedAt: Date.now() };
+  public async retried(task: QueuedTask<T>, attempts: number, backoffMilliseconds: number) {
+    const now = Date.now();
+    const nextAttempts = task.attempts + 1;
+    const retriedTask: QueuedTask<T> = {
+      ...task,
+      attempts: nextAttempts,
+      retriedAt: now,
+      eligibleAt: now + backoffMilliseconds * nextAttempts ** 2,
+    };
 
     this.tasks.delete(task.id);
 
     if (retriedTask.attempts >= attempts) {
-      this.deadLettered.set(task.id, { ...retriedTask, failedAt: Date.now() });
+      this.deadLettered.set(task.id, { ...retriedTask, failedAt: now, eligibleAt: null });
       return;
     }
 
@@ -54,7 +62,7 @@ export class FlakyQueueStorage<T extends Task<string, Payload>> implements Queue
 
   public async retry(task: QueuedTask<T>) {
     this.deadLettered.delete(task.id);
-    this.tasks.set(task.id, { ...task, attempts: 0, retriedAt: null, failedAt: null });
+    this.tasks.set(task.id, { ...task, attempts: 0, retriedAt: null, failedAt: null, eligibleAt: null });
   }
 
   public async remove(task: QueuedTask<T>) {

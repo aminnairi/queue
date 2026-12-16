@@ -85,7 +85,7 @@ Every property of a payload is itself a payload, so objects and arrays nest free
 | `Queue.payload.array(x)` | `Array<Infer<x>>`        |
 | `Queue.payload.object({...})` | `{ /* inferred per property */ }` |
 
-Payloads are **type-level only** — they shape what `send` accepts and handlers receive, with no runtime validation.
+Payloads are **type-level only** for `send` (no runtime validation), but backends must validate stored payloads against them when fetching — use `Queue.payload.parse(payload, value)`, which returns the value projected onto the schema (undeclared keys stripped) or `undefined` when it does not match. A payload that fails to parse (e.g. corrupted by an external system) is never delivered to a handler: `find` returns a `QueueStorageParseError` and quarantines the task, and `list`/`failed` return the parse error as a value.
 
 ## 🗄️ Storage backends
 
@@ -111,11 +111,11 @@ Implement `QueueStorage<T>` — every method is async, and errors are **returned
 ```ts
 interface QueueStorage<T extends Task<string, Payload>> {
   send(task: QueuedTask<T>): Promise<void | QueueStorageSendError>;
-  find(): Promise<QueuedTask<T> | QueueStorageFindError | undefined>;
+  find(): Promise<QueuedTask<T> | QueueStorageFindError | QueueStorageParseError | undefined>;
   processed(task: QueuedTask<T>): Promise<void>;
   retried(task: QueuedTask<T>, attempts: number, backoffMilliseconds: number, jitterMilliseconds: number): Promise<void>;
-  list(): Promise<Array<QueuedTask<T>>>;
-  failed(): Promise<Array<QueuedTask<T>>>;
+  list(): Promise<Array<QueuedTask<T>> | QueueStorageParseError>;
+  failed(): Promise<Array<QueuedTask<T>> | QueueStorageParseError>;
   retry(task: QueuedTask<T>): Promise<void | QueueStorageRetryError>;
   remove(task: QueuedTask<T>): Promise<void | QueueStorageRemoveError>;
 }
@@ -127,7 +127,7 @@ Semantics your implementation must preserve:
 - **`find`** — claim the next *eligible* task atomically and return it, or `undefined` if none is claimable right now. A task is claimable when it is pending (not claimed, not processed) and its `eligibleAt` (if any) has passed; claim in order of `eligibleAt ?? createdAt`, then `attempts`, then insertion order. On retrieval failure return a `QueueStorageFindError` carrying the task and a `reason` — `handle` yields it and keeps polling.
 - **`processed`** — called after a handler succeeds: delete the task, or stamp when it was handled.
 - **`retried`** — called when a handler fails: increment `attempts`, stamp `retriedAt`, clear the claim, and set `eligibleAt = retriedAt + backoffMilliseconds × attempts² + jitter` (jitter drawn uniformly from `[0, jitterMilliseconds]`), so the task becomes pending again behind other waiting tasks. Once `attempts` reaches the threshold, park it in dead-letter storage instead of making it pending, with `failedAt` stamped.
-- **`list` / `failed`** — return all pending tasks (in claim order) / all dead-lettered tasks (oldest failure first).
+- **`list` / `failed`** — return all pending tasks (in claim order) / all dead-lettered tasks (oldest failure first), or a `QueueStorageParseError` if a stored payload no longer matches its schema.
 - **`retry`** — move a dead-lettered task back to pending with a fresh attempt count (`attempts: 0`, retry/eligible timestamps cleared); return a `QueueStorageRetryError` instead of throwing if the move fails.
 - **`remove`** — permanently delete one dead-lettered task; likewise return `QueueStorageRemoveError` on failure.
 
@@ -139,14 +139,7 @@ A queue is usually split across processes: a **worker** runs `queue.handle(...)`
 
 Runnable versions: [`examples/worker/sqlite`](../../examples/worker/sqlite) (Node, SQLite file shared by two processes) and [`examples/worker/web`](../../examples/worker/web) (browser page + Web Worker, shared IndexedDB).
 
-The Node worker example's entry point doubles as a small CLI for piloting the queue:
-
-| Command                                        | Effect                        |
-| ---------------------------------------------- | ----------------------------- |
-| `npm run worker:list`                          | List pending tasks            |
-| `npm run worker:failed`                        | List dead-lettered tasks      |
-| `npm run worker:retry -- <id>` / `-- all`      | Requeue one / every failed task |
-| `npm run worker:remove -- <id>`                | Delete one failed task        |
+The Node worker example's entry point doubles as a small CLI for piloting the queue — see its [documentation](../../examples/worker/sqlite/README.md#worker-cli).
 
 ## 🧪 Examples
 

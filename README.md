@@ -129,14 +129,14 @@ await queue.send("email", {
 
 ### Polling interval
 
-`handle` polls the storage for the next task, waiting `interval` seconds
-between two polls (and after every handled task). It defaults to `1`
-second:
+`handle` polls the storage for the next task, waiting
+`intervalMilliseconds` between two polls (and after every handled
+task). It defaults to `1000` milliseconds (1 second):
 
 ```ts
 const queue = Queue.create({
   tasks,
-  interval: 5, // poll every 5 seconds
+  intervalMilliseconds: 5000, // poll every 5 seconds
 });
 ```
 

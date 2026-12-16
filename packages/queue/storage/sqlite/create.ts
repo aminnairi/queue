@@ -128,7 +128,7 @@ export const create = <Name extends string, T extends Task<Name, Payload>>(
         return;
       }
 
-      const newAttempts = Number(row["attempts"]) + 1;
+      const newAttempts = task.attempts + 1;
       const now = Date.now();
 
       if (newAttempts >= attempts) {

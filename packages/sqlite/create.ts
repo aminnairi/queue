@@ -38,14 +38,15 @@ const migrations: Array<Migration> = [
 
 function migrate(database: DatabaseSync) {
   for (const migration of migrations) {
+    database.exec("BEGIN IMMEDIATE");
+
     const row = database.prepare("PRAGMA user_version").get();
     const current = Number(row?.["user_version"] ?? 1);
 
     if (current >= migration.version) {
+      database.exec("COMMIT");
       continue;
     }
-
-    database.exec("BEGIN IMMEDIATE");
 
     try {
       migration.up(database);
@@ -64,10 +65,9 @@ export const create = <Name extends string, T extends Task<Name, Payload>>(
 ) => {
   const database = new DatabaseSync(path);
 
-  migrate(database);
-
-  database.exec("PRAGMA journal_mode = WAL");
   database.exec("PRAGMA busy_timeout = 5000");
+  migrate(database);
+  database.exec("PRAGMA journal_mode = WAL");
 
   return define(tasks, {
     find: async () => {

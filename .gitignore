@@ -5,7 +5,6 @@
 **/dist
 
 coverage/
-packages/queue/README.md
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm

@@ -37,7 +37,7 @@ See the [`@aminnairi/queue` documentation](../queue/README.md) for how to declar
 
 ## 🧪 Examples
 
-- [`examples/worker/web`](../../examples/worker/web) — browser page + Web Worker over shared IndexedDB
+- [`examples/worker/web`](../../examples/worker/web/README.md) — browser page + Web Worker over shared IndexedDB
 
 ## 📄 License
 

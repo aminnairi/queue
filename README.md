@@ -84,6 +84,7 @@ instead of a file path to use a transient, in-memory database:
 
 ```ts
 import * as Queue from "@aminnairi/queue";
+import * as SQLite from "@aminnairi/queue-sqlite";
 
 // 1. Define the tasks
 const tasks = [
@@ -100,7 +101,8 @@ const tasks = [
 ];
 
 // 2. Define the storage (the same task list that defines the queue)
-const storage = Queue.storage.sqlite.create("./queue.sqlite", tasks);
+//    from the separate @aminnairi/queue-sqlite package
+const storage = SQLite.create("./queue.sqlite", tasks);
 
 // 3. Define the queue with this storage
 const queue = Queue.create({ storage, tasks });
@@ -268,8 +270,8 @@ Errors are **returned as values**, not thrown — always check for
 | Backend                            | Factory                                     | Notes                                                                 |
 | ---------------------------------- | ------------------------------------------- | --------------------------------------------------------------------- |
 | In-memory (default)                | `Queue.storage.memory(tasks)`               | Used automatically when no `storage` is given to `Queue.create`.     |
-| SQLite (Node.js)                   | `Queue.storage.sqlite.create(path, tasks)`  | Persistent JSON rows in a `tasks` table; `":memory:"` can be used for quick tests or demos. |
-| IndexedDB (browser & Web Workers)  | `Queue.storage.indexedDB.create(name, tasks)` | Transactional object stores (`tasks` + `failed_tasks`) in the browser, usable from workers; atomic claims across tabs/workers. |
+| SQLite (Node.js) — `@aminnairi/queue-sqlite` | `SQLite.create(path, tasks)`  | Persistent JSON rows in a `tasks` table; `":memory:"` can be used for quick tests or demos. |
+| IndexedDB (browser & Web Workers) — `@aminnairi/queue-indexeddb` | `IndexedDB.create(name, tasks)` | Transactional object stores (`tasks` + `failed_tasks`) in the browser, usable from workers; atomic claims across tabs/workers. |
 | Flaky (testing/demo)               | `Queue.storage.flaky(tasks)`                | Randomly fails `find` with a `QueueStorageFindError`.                |
 
 The classes `MemoryQueueStorage` and `FlakyQueueStorage` are exported as
@@ -326,9 +328,10 @@ export const tasks = [
 ```ts
 // worker.ts — runs indefinitely, handles every task
 import * as Queue from "@aminnairi/queue";
+import * as SQLite from "@aminnairi/queue-sqlite";
 import { tasks } from "./tasks";
 
-const storage = Queue.storage.sqlite.create("./queue.sqlite", tasks);
+const storage = SQLite.create("./queue.sqlite", tasks);
 const queue = Queue.create({ storage, tasks });
 
 const handler = queue.handle({
@@ -347,9 +350,10 @@ for await (const error of handler) {
 ```ts
 // client.ts — sends tasks and exits; no handlers involved
 import * as Queue from "@aminnairi/queue";
+import * as SQLite from "@aminnairi/queue-sqlite";
 import { tasks } from "./tasks";
 
-const storage = Queue.storage.sqlite.create("./queue.sqlite", tasks);
+const storage = SQLite.create("./queue.sqlite", tasks);
 const queue = Queue.create({ storage, tasks });
 
 const error = await queue.send("email", {
@@ -388,13 +392,15 @@ With no argument, `worker.ts` runs the worker loop as usual.
 ## 🧪 Examples
 
 Runnable examples live in [`examples/`](./examples). Each can be built
-and run with its `dev` / `build` / `start` scripts (Rolldown):
+and run with its `dev` / `build` scripts (Rolldown for the Node examples,
+Vite for the web-worker example):
 
 | Example                              | Description                                                                 |
 | ------------------------------------ | --------------------------------------------------------------------------- |
 | [`examples/simple`](./examples/simple)   | Single process, default in-memory storage                                   |
 | [`examples/sqlite`](./examples/sqlite)   | Single process, persistent SQLite storage                                   |
 | [`examples/worker`](./examples/worker)   | Separate worker and client processes sharing one SQLite storage             |
+| [`examples/web-worker`](./examples/web-worker) | Browser page (client) + Web Worker sharing one IndexedDB storage      |
 
 ## 📄 License
 

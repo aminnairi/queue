@@ -119,7 +119,7 @@ export const create = <Name extends string, T extends Task<Name, Payload>>(
       `);
       query.run(Date.now(), task.id);
     },
-    retried: async (task, maxAttempts) => {
+    retried: async (task, attempts) => {
       const row = database
         .prepare("SELECT attempts FROM tasks WHERE identifier = ?")
         .get(task.id);
@@ -128,10 +128,10 @@ export const create = <Name extends string, T extends Task<Name, Payload>>(
         return;
       }
 
-      const attempts = Number(row["attempts"]) + 1;
+      const newAttempts = Number(row["attempts"]) + 1;
       const now = Date.now();
 
-      if (attempts >= maxAttempts) {
+      if (newAttempts >= attempts) {
         database.exec("BEGIN IMMEDIATE");
 
         try {
@@ -142,7 +142,7 @@ export const create = <Name extends string, T extends Task<Name, Payload>>(
               FROM tasks
               WHERE identifier = ?
             `)
-            .run(attempts, now, task.id);
+            .run(newAttempts, now, task.id);
           database
             .prepare("DELETE FROM tasks WHERE identifier = ?")
             .run(task.id);
@@ -161,7 +161,7 @@ export const create = <Name extends string, T extends Task<Name, Payload>>(
           SET attempts = ?, retried_at = ?, claimed_at = NULL
           WHERE identifier = ?
         `)
-        .run(attempts, now, task.id);
+        .run(newAttempts, now, task.id);
     },
     list: async () => {
       const rows = database

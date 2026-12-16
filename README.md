@@ -19,7 +19,6 @@ import * as Queue from "@aminnairi/queue";
 
 // 1. Define the tasks accepted by the queue
 const queue = Queue.create({
-  maxAttempts: 3, // dead-letter a task after 3 failed attempts (the default)
   tasks: [
     Queue.task({
       name: "email",
@@ -141,7 +140,7 @@ const queue = Queue.create({
 });
 ```
 
-### Retries and dead-lettering (`maxAttempts`)
+### Retries and dead-lettering (`attempts`)
 
 When a handler fails — by returning a `TaskHandleError` or by throwing —
 the task is not lost. Its `attempts` counter is incremented, `retriedAt`
@@ -150,14 +149,14 @@ waiting, so one failing task never blocks the queue. Once its attempts
 reach the configured threshold, it stops being retried and is parked in
 the dead-letter storage instead (the `failed_tasks` table for SQLite).
 
-The threshold is the `maxAttempts` option of `Queue.create(...)`. It
+The threshold is the `attempts` option of `Queue.create(...)`. It
 defaults to `3` — meaning a task's handler runs at most 3 times before
 the task is dead-lettered:
 
 ```ts
 const queue = Queue.create({
   tasks,
-  maxAttempts: 5, // dead-letter a task after 5 failed attempts
+  attempts: 5, // dead-letter a task after 5 failed attempts
 });
 ```
 
@@ -211,7 +210,7 @@ interface QueueStorage<T extends Task<string, Payload>> {
   send(task: QueuedTask<T>): Promise<void | QueueStorageSendError>;
   find(): Promise<QueuedTask<T> | QueueStorageFindError | undefined>;
   processed(task: QueuedTask<T>): Promise<void>;
-  retried(task: QueuedTask<T>, maxAttempts: number): Promise<void>;
+  retried(task: QueuedTask<T>, attempts: number): Promise<void>;
   failed(): Promise<Array<QueuedTask<T>>>;
   list(): Promise<Array<QueuedTask<T>>>;
   retry(task: QueuedTask<T>): Promise<void | QueueStorageRetryError>;
@@ -242,8 +241,8 @@ interface QueueStorage<T extends Task<string, Payload>> {
 - `retried` is called when a handler fails (returns a `TaskHandleError`
   or throws): the task's `attempts` is incremented, `retriedAt` is
   stamped, and the task becomes pending again **behind** the other
-  waiting tasks. Once its attempts reach `maxAttempts` (the
-  `maxAttempts` option of `Queue.create(...)`, default `3`), it is parked in the
+  waiting tasks. Once its attempts reach `attempts` (the
+  `attempts` option of `Queue.create(...)`, default `3`), it is parked in the
   dead-letter storage instead — the `failed_tasks` table for SQLite.
 
 Errors are **returned as values**, not thrown — always check for

@@ -53,10 +53,10 @@ export interface QueueStorage<T extends Task<string, Payload>> {
   /**
    * Requeue a task whose handler failed: increment its attempts, stamp
    * `retriedAt`, and make it pending again behind the other tasks. Once
-   * its attempts reach `maxAttempts`, park it in the dead-letter
+   * its attempts reach `attempts`, park it in the dead-letter
    * storage instead of making it pending again.
    */
-  retried(task: QueuedTask<T>, maxAttempts: number): Promise<void>
+  retried(task: QueuedTask<T>, attempts: number): Promise<void>
   /**
    * List every task parked in the dead-letter storage, oldest failure
    * first.

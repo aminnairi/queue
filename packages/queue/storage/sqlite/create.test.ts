@@ -207,7 +207,7 @@ describe("sqlite storage", () => {
     expect((retried as QueuedTask<typeof tasks[number]>)?.retriedAt).toBeTypeOf("number");
   });
 
-  test("retried() moves the task to failed_tasks once maxAttempts is reached", async () => {
+  test("retried() moves the task to failed_tasks once the attempts threshold is reached", async () => {
     const path = databasePath();
     const storage = create(path, tasks);
 

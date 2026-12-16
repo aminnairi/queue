@@ -136,7 +136,7 @@ describe("memory storage", () => {
     expect((retried as AnyQueuedTask)?.retriedAt).toBeTypeOf("number");
   });
 
-  test("retried() parks the task instead of requeuing it once maxAttempts is reached", async () => {
+  test("retried() parks the task instead of requeuing it once the attempts threshold is reached", async () => {
     const storage = memory(tasks);
 
     await storage.send(emailTask);
@@ -265,7 +265,7 @@ describe("flaky storage", () => {
     expect((await storage.find() as AnyQueuedTask)?.attempts).toBe(1);
   });
 
-  test("retried() parks the task once maxAttempts is reached", async () => {
+  test("retried() parks the task once the attempts threshold is reached", async () => {
     vi.spyOn(Math, "random").mockReturnValue(0.1);
 
     const storage = flaky(tasks);

@@ -20,7 +20,7 @@ export interface CreateOptions<T extends Task<string, Payload>> {
    * Number of attempts after which a failing task is parked in the
    * dead-letter storage instead of being retried again. Default to 3.
    */
-  maxAttempts?: number;
+  attempts?: number;
   tasks: Array<T>;
 }
 
@@ -33,7 +33,7 @@ export type TaskHandlers<T extends Task<string, Payload>> = {
 export function create<T extends Task<string, Payload>>(options: CreateOptions<T>) {
   const storage = options.storage ?? memory(options.tasks);
   const interval = options.interval ?? 1;
-  const maxAttempts = options.maxAttempts ?? 3;
+  const attempts = options.attempts ?? 3;
 
   void options;
 
@@ -78,7 +78,7 @@ export function create<T extends Task<string, Payload>>(options: CreateOptions<T
       }
 
       if (result instanceof Error) {
-        await storage.retried(task as QueuedTask<T>, maxAttempts);
+        await storage.retried(task as QueuedTask<T>, attempts);
       } else {
         await storage.processed(task as QueuedTask<T>);
       }

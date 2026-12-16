@@ -27,12 +27,12 @@ export class MemoryQueueStorage<T extends Task<string, Payload>> implements Queu
     this.tasks.delete(task.id);
   }
 
-  public async retried(task: QueuedTask<T>, maxAttempts: number) {
+  public async retried(task: QueuedTask<T>, attempts: number) {
     const retriedTask: QueuedTask<T> = { ...task, attempts: task.attempts + 1, retriedAt: Date.now() };
 
     this.tasks.delete(task.id);
 
-    if (retriedTask.attempts >= maxAttempts) {
+    if (retriedTask.attempts >= attempts) {
       this.deadLettered.set(task.id, { ...retriedTask, failedAt: Date.now() });
       return;
     }

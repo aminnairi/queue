@@ -2,8 +2,15 @@ import * as Queue from "@aminnairi/queue";
 import * as IndexedDB from "@aminnairi/queue-indexeddb";
 import { tasks } from "./tasks";
 
+export interface WorkerMessage {
+  type: "log";
+  message: string;
+}
+
 function log(message: string) {
-  postMessage({ type: "log", message });
+  const messageData: WorkerMessage = { type: "log", message };
+
+  postMessage(messageData);
 }
 
 // 1. Define the storage shared with the client (IndexedDB, per origin)

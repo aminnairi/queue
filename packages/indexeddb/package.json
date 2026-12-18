@@ -1,6 +1,5 @@
 {
   "$schema": "https://www.schemastore.org/package.json",
-  "private": true,
   "type": "module",
   "name": "@aminnairi/queue-indexeddb",
   "description": "IndexedDB storage backend for @aminnairi/queue (browser & Web Workers)",
@@ -45,7 +44,7 @@
     "test": "vitest run --coverage"
   },
   "dependencies": {
-    "@aminnairi/queue": "*"
+    "@aminnairi/queue": "0.1.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
@@ -55,5 +54,8 @@
     "rolldown": "^1.5.0",
     "typescript": "^7.0.2",
     "vitest": "^4.1.5"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

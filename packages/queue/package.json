@@ -1,5 +1,4 @@
 {
-  "private": true,
   "type": "module",
   "name": "@aminnairi/queue",
   "description": "Plateform-agnostic queue system",
@@ -51,7 +50,9 @@
     "oxlint": "^1.98.0",
     "rolldown": "^1.5.0",
     "typescript": "^7.0.2",
-    "vitest": "^4.1.5",
-    "zod": "^4.4.3"
+    "vitest": "^4.1.5"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
